@@ -1,0 +1,26 @@
+@import "tailwindcss";
+
+@media print {
+  @page {
+    size: 80mm auto;
+    margin: 3mm;
+  }
+
+  body * {
+    visibility: hidden;
+  }
+
+  #pos-thermal-receipt,
+  #pos-thermal-receipt * {
+    visibility: visible;
+  }
+
+  #pos-thermal-receipt {
+    position: fixed;
+    left: 0;
+    top: 0;
+    width: 74mm;
+    background: #ffffff;
+    color: #000000;
+  }
+}
