@@ -6,30 +6,29 @@ import {
   Barcode,
   Clock,
   CreditCard,
-  History,
   LogOut,
+  Menu,
   Minus,
   Package,
   Plus,
   Printer,
-  RotateCcw,
+  Receipt,
   Search,
   ShoppingBag,
   Trash2,
   UserCheck,
+  Users,
   X,
 } from "lucide-react";
 import {
   PosApiError,
   posCreateOrder,
   posEvaluatePricing,
-  posListOrders,
   posListSessions,
   posLogin,
   posLookupCustomer,
   posLookupProducts,
   posMe,
-  posReturnOrder,
 } from "@/lib/pos-api";
 import {
   formatInr,
@@ -43,10 +42,14 @@ import {
   type PosStoreInfo,
   type PosTerminal,
 } from "@/lib/types";
-import { PosProductsModal } from "./pos-products-modal";
-import { PosReportsModal } from "./pos-reports-modal";
+import { PosBillsView } from "./pos-bills-view";
+import { PosCustomersView } from "./pos-customers-view";
+import { PosProductsView } from "./pos-products-view";
+import { PosReportsView } from "./pos-reports-view";
+import { PosSessionsView } from "./pos-sessions-view";
 import { ReceiptPrint } from "./receipt-print";
-import { SessionModal } from "./session-modal";
+
+type PosView = "billing" | "customers" | "bills" | "products" | "sessions" | "reports";
 
 type CartLine = {
   item: PosLookupItem;
@@ -72,9 +75,8 @@ export function PosTerminal() {
   const [activeTerminalId, setActiveTerminalId] = React.useState<string>("");
   const [store, setStore] = React.useState<PosStoreInfo | null>(null);
   const [activeSession, setActiveSession] = React.useState<PosSession | null>(null);
-  const [sessionOpen, setSessionOpen] = React.useState(false);
-  const [productsOpen, setProductsOpen] = React.useState(false);
-  const [reportsOpen, setReportsOpen] = React.useState(false);
+  const [activeView, setActiveView] = React.useState<PosView>("billing");
+  const [mobileNavOpen, setMobileNavOpen] = React.useState(false);
 
   // Login Form
   const [loginEmail, setLoginEmail] = React.useState("");
@@ -105,15 +107,8 @@ export function PosTerminal() {
   const [splitRef, setSplitRef] = React.useState("");
   const [splitError, setSplitError] = React.useState<string | null>(null);
 
-  // Receipt & History/Return Modal
+  // Receipt
   const [lastOrder, setLastOrder] = React.useState<PosOrder | null>(null);
-  const [historyOpen, setHistoryOpen] = React.useState(false);
-  const [recentOrders, setRecentOrders] = React.useState<PosOrder[]>([]);
-  const [historyQuery, setHistoryQuery] = React.useState("");
-  const [returnTarget, setReturnTarget] = React.useState<PosOrder | null>(null);
-  const [returnQuantities, setReturnQuantities] = React.useState<Record<string, number>>({});
-  const [returnReason, setReturnReason] = React.useState("Size / Customer Exchange");
-  const [returning, setReturning] = React.useState(false);
 
   const scanInputRef = React.useRef<HTMLInputElement>(null);
   const phoneInputRef = React.useRef<HTMLInputElement>(null);
@@ -445,21 +440,6 @@ export function PosTerminal() {
     ],
   );
 
-  const openHistory = React.useCallback(
-    async (q = "") => {
-      if (!token) return;
-      setHistoryOpen(true);
-      try {
-        const res = await posListOrders(token, q);
-        setRecentOrders(res.orders);
-        setStore(res.store);
-      } catch (err) {
-        handleApiFailure(err);
-      }
-    },
-    [token],
-  );
-
   const openSplitModal = React.useCallback(() => {
     if (!canPay) return;
     setSplitCash(String((totals.totalPaise / 100).toFixed(2)));
@@ -476,10 +456,18 @@ export function PosTerminal() {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
         if (splitOpen) setSplitOpen(false);
-        else if (historyOpen) setHistoryOpen(false);
+        else if (mobileNavOpen) setMobileNavOpen(false);
         else if (searchResults.length > 0) setSearchResults([]);
         return;
       }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+        if (lastOrder) {
+          e.preventDefault();
+          window.print();
+        }
+        return;
+      }
+      if (activeView !== "billing") return;
       if (e.key === "F1") {
         e.preventDefault();
         clearBill();
@@ -506,16 +494,11 @@ export function PosTerminal() {
         if (canPay) {
           void submitBill([{ method: "UPI", amountPaise: totals.totalPaise }]);
         }
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
-        if (lastOrder) {
-          e.preventDefault();
-          window.print();
-        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [token, canPay, totals.totalPaise, lastOrder, splitOpen, historyOpen, searchResults.length, clearBill, openSplitModal, submitBill]);
+  }, [token, activeView, canPay, totals.totalPaise, lastOrder, splitOpen, mobileNavOpen, searchResults.length, clearBill, openSplitModal, submitBill]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -548,38 +531,9 @@ export function PosTerminal() {
     localStorage.removeItem(STORAGE_KEY);
     setToken(null);
     setEmployee(null);
+    setActiveView("billing");
+    setMobileNavOpen(false);
     clearBill();
-  }
-
-  async function handleProcessReturn(e: React.FormEvent) {
-    e.preventDefault();
-    if (!token || !returnTarget) return;
-    const itemsToReturn = Object.entries(returnQuantities)
-      .filter(([, qty]) => qty > 0)
-      .map(([orderItemId, quantity]) => ({ orderItemId, quantity }));
-    if (itemsToReturn.length === 0) {
-      setStatusBanner({ type: "err", text: "Select at least 1 item quantity to return." });
-      return;
-    }
-
-    setReturning(true);
-    try {
-      const res = await posReturnOrder(token, returnTarget.id, {
-        items: itemsToReturn,
-        reason: returnReason.trim() || "In-store return",
-      });
-      setReturnTarget(null);
-      setReturnQuantities({});
-      setStatusBanner({
-        type: "ok",
-        text: `Return processed (${formatInr(res.refundValuePaise)}). Shared stock restored.`,
-      });
-      void openHistory(historyQuery);
-    } catch (err) {
-      handleApiFailure(err);
-    } finally {
-      setReturning(false);
-    }
   }
 
   if (booting) {
@@ -661,130 +615,224 @@ export function PosTerminal() {
     );
   }
 
+  const navItems: Array<{
+    id: PosView;
+    label: string;
+    icon: React.ComponentType<{ className?: string }>;
+    visible: boolean;
+    badge?: string;
+  }> = [
+    { id: "billing", label: "Billing Counter", icon: ShoppingBag, visible: true },
+    { id: "customers", label: "Customers", icon: Users, visible: true },
+    { id: "bills", label: "Billings & GST", icon: Receipt, visible: true },
+    { id: "products", label: "Products (Edit)", icon: Package, visible: Boolean(employee.canManageProducts) },
+    {
+      id: "sessions",
+      label: "Sessions / Close",
+      icon: Clock,
+      visible: true,
+      badge: activeSession ? `${activeSession.totalBillsCount}` : "Open",
+    },
+    {
+      id: "reports",
+      label: "Sales Dashboard",
+      icon: BarChart3,
+      visible: Boolean(employee.canViewSalesReports),
+    },
+  ];
+
+  const activeNavLabel = navItems.find((n) => n.id === activeView)?.label || "Billing Counter";
+
   return (
-    <div className="min-h-screen flex flex-col bg-slate-100">
-      {/* Top Bar */}
-      <header className="bg-slate-950 text-white px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-slate-800 print:hidden">
-        <div className="flex items-center gap-3">
-          <span className="rounded bg-amber-400 px-2 py-0.5 text-xs font-black text-slate-950">
-            GM POS
-          </span>
-          <div className="text-xs">
-            <span className="font-bold">{employee.name || employee.email}</span>
-            <span className="ml-2 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-amber-300">
-              {employee.role}
+    <div className="min-h-screen flex bg-slate-100 text-slate-900">
+      {/* Mobile Sidebar Backdrop */}
+      {mobileNavOpen && (
+        <div
+          className="fixed inset-0 z-40 bg-black/50 lg:hidden print:hidden"
+          onClick={() => setMobileNavOpen(false)}
+        />
+      )}
+
+      {/* Left Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-50 w-60 bg-[#101116] text-slate-200 flex flex-col border-r border-slate-800/80 transition-transform duration-200 lg:static lg:translate-x-0 print:hidden ${
+          mobileNavOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="px-4 py-4 border-b border-slate-800/80 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <span className="rounded-lg bg-amber-400 px-2.5 py-1 text-xs font-black tracking-wide text-slate-950">
+              GM POS
             </span>
+            <div>
+              <p className="text-xs font-bold text-white leading-tight">GM Garments</p>
+              <p className="text-[10px] text-slate-400">Retail Billing</p>
+            </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setMobileNavOpen(false)}
+            className="lg:hidden rounded p-1 text-slate-400 hover:text-white"
+          >
+            <X className="size-4" />
+          </button>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 text-xs">
-          {terminals.length > 0 && (
-            <select
-              value={activeTerminalId}
-              onChange={(e) => {
-                const nextId = e.target.value;
-                setActiveTerminalId(nextId);
-                const matched = terminals.find((t) => t.id === nextId);
-                if (matched?.defaultSectionId) {
-                  setActiveSectionId(matched.defaultSectionId);
-                }
-              }}
-              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
-            >
-              {terminals.map((t) => (
-                <option key={t.id} value={t.id}>
-                  Counter: {t.name}
-                </option>
-              ))}
-            </select>
-          )}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
+          {navItems
+            .filter((item) => item.visible)
+            .map((item) => {
+              const Icon = item.icon;
+              const isActive = activeView === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    setActiveView(item.id);
+                    setMobileNavOpen(false);
+                  }}
+                  className={`w-full flex items-center justify-between rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors ${
+                    isActive
+                      ? "bg-amber-400 text-slate-950 shadow-sm"
+                      : "text-slate-300 hover:bg-slate-800/70 hover:text-white"
+                  }`}
+                >
+                  <span className="flex items-center gap-2.5">
+                    <Icon className="size-4 shrink-0" />
+                    <span>{item.label}</span>
+                  </span>
+                  {item.badge && (
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                        isActive
+                          ? "bg-slate-950/15 text-slate-950"
+                          : activeSession
+                            ? "bg-emerald-500/20 text-emerald-300"
+                            : "bg-amber-400/20 text-amber-300"
+                      }`}
+                    >
+                      {item.badge}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+        </nav>
 
-          {sections.length > 0 && (
-            <select
-              value={activeSectionId}
-              onChange={(e) => setActiveSectionId(e.target.value)}
-              className="rounded border border-slate-700 bg-slate-900 px-2 py-1 text-xs text-white"
-            >
-              <option value="">All Sections</option>
-              {sections.map((s) => (
-                <option key={s.id} value={s.id}>
-                  Sec: {s.name}
-                </option>
-              ))}
-            </select>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setSessionOpen(true)}
-            className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 ${
-              activeSession
-                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
-                : "border-amber-400/40 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25"
-            }`}
-          >
-            <Clock className="size-3.5" />
-            {activeSession ? `Session (${activeSession.totalBillsCount} bills)` : "Open Session"}
-          </button>
-
-          {employee.canManageProducts && (
-            <button
-              type="button"
-              onClick={() => setProductsOpen(true)}
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 hover:bg-slate-800"
-            >
-              <Package className="size-3.5 text-amber-300" /> Products
-            </button>
-          )}
-
-          {employee.canViewSalesReports && (
-            <button
-              type="button"
-              onClick={() => setReportsOpen(true)}
-              className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-amber-300 hover:bg-amber-400/20"
-            >
-              <BarChart3 className="size-3.5" /> Sales &amp; Reports
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={() => openHistory("")}
-            className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 hover:bg-slate-800"
-          >
-            <History className="size-3.5" /> Bills / Returns
-          </button>
-
-          {lastOrder && (
-            <button
-              type="button"
-              onClick={() => window.print()}
-              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 hover:bg-slate-800"
-            >
-              <Printer className="size-3.5" /> Reprint (Ctrl+P)
-            </button>
-          )}
+        <div className="p-3 border-t border-slate-800/80 space-y-2.5">
+          <div className="rounded-xl bg-slate-900/90 border border-slate-800 px-3 py-2.5">
+            <p className="text-xs font-bold text-white truncate">{employee.name || employee.email}</p>
+            <div className="mt-1 flex items-center justify-between">
+              <span className="rounded bg-amber-400/15 px-1.5 py-0.5 text-[10px] font-bold text-amber-300">
+                {employee.role}
+              </span>
+              <span className="text-[10px] text-slate-400 truncate max-w-[110px]">
+                {terminals.find((t) => t.id === activeTerminalId)?.name || "Counter"}
+              </span>
+            </div>
+          </div>
 
           <button
             type="button"
             onClick={handleLogout}
-            className="inline-flex items-center gap-1 rounded bg-red-500/20 px-2.5 py-1 text-red-300 hover:bg-red-500/30"
+            className="w-full flex items-center justify-center gap-2 rounded-xl border border-red-500/30 bg-red-500/10 px-3 py-2 text-xs font-semibold text-red-300 hover:bg-red-500/20"
           >
             <LogOut className="size-3.5" /> Sign Out
           </button>
         </div>
-      </header>
+      </aside>
 
-      {/* Shortcut Strip */}
-      <div className="bg-slate-900 text-slate-300 px-4 py-1 text-[11px] flex flex-wrap gap-x-4 gap-y-1 print:hidden">
-        <span><strong className="text-amber-300">F1</strong> New Bill</span>
-        <span><strong className="text-amber-300">F2</strong> Scan Barcode/SKU</span>
-        <span><strong className="text-amber-300">F4</strong> Customer Phone</span>
-        <span><strong className="text-amber-300">F6</strong> Discount</span>
-        <span><strong className="text-amber-300">F8</strong> Split/Card Pay</span>
-        <span><strong className="text-amber-300">F9</strong> Cash &amp; Print</span>
-        <span><strong className="text-amber-300">F10</strong> UPI &amp; Print</span>
-      </div>
+      {/* Main Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Context Bar */}
+        <header className="bg-white border-b border-slate-200 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="lg:hidden rounded-lg border border-slate-200 p-1.5 text-slate-700 hover:bg-slate-100"
+              aria-label="Open navigation"
+            >
+              <Menu className="size-4" />
+            </button>
+            <h1 className="text-sm font-bold text-slate-900">{activeNavLabel}</h1>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            {terminals.length > 0 && (
+              <select
+                value={activeTerminalId}
+                onChange={(e) => {
+                  const nextId = e.target.value;
+                  setActiveTerminalId(nextId);
+                  const matched = terminals.find((t) => t.id === nextId);
+                  if (matched?.defaultSectionId) {
+                    setActiveSectionId(matched.defaultSectionId);
+                  }
+                }}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+              >
+                {terminals.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    Counter: {t.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {sections.length > 0 && (
+              <select
+                value={activeSectionId}
+                onChange={(e) => setActiveSectionId(e.target.value)}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 text-xs font-medium text-slate-800"
+              >
+                <option value="">All Sections</option>
+                {sections.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    Sec: {s.name}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setActiveView("sessions")}
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
+                activeSession
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100"
+              }`}
+            >
+              <Clock className="size-3.5" />
+              {activeSession ? `Session Open (${activeSession.totalBillsCount} bills)` : "Open Session"}
+            </button>
+
+            {lastOrder && (
+              <button
+                type="button"
+                onClick={() => window.print()}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+              >
+                <Printer className="size-3.5" /> Reprint (Ctrl+P)
+              </button>
+            )}
+          </div>
+        </header>
+
+        {/* Shortcut Strip (Billing Counter only) */}
+        {activeView === "billing" && (
+          <div className="bg-slate-900 text-slate-300 px-4 py-1 text-[11px] flex flex-wrap gap-x-4 gap-y-1 print:hidden">
+            <span><strong className="text-amber-300">F1</strong> New Bill</span>
+            <span><strong className="text-amber-300">F2</strong> Scan Barcode/SKU</span>
+            <span><strong className="text-amber-300">F4</strong> Customer Phone</span>
+            <span><strong className="text-amber-300">F6</strong> Discount</span>
+            <span><strong className="text-amber-300">F8</strong> Split/Card Pay</span>
+            <span><strong className="text-amber-300">F9</strong> Cash &amp; Print</span>
+            <span><strong className="text-amber-300">F10</strong> UPI &amp; Print</span>
+          </div>
+        )}
 
       {statusBanner && (
         <div
@@ -801,7 +849,8 @@ export function PosTerminal() {
         </div>
       )}
 
-      {/* Main Split Grid */}
+      {/* Main Split Grid (Billing Counter) */}
+      {activeView === "billing" && (
       <main className="flex-1 grid lg:grid-cols-12 gap-4 p-4 print:hidden">
         {/* Left: Scan + Cart */}
         <div className="lg:col-span-8 flex flex-col gap-3">
@@ -1139,6 +1188,70 @@ export function PosTerminal() {
           </div>
         </div>
       </main>
+      )}
+
+      {activeView === "customers" && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosCustomersView
+            token={token}
+            onSelectCustomer={(c) => {
+              setFoundCustomer({
+                id: c.id,
+                name: c.name,
+                phone: c.phone,
+                email: c.email,
+                orderCount: c.orderCount,
+              });
+              setCustomerPhone(c.phone || "");
+              setCustomerName(c.name || "");
+              setActiveView("billing");
+              setStatusBanner({
+                type: "ok",
+                text: `Loaded customer ${c.name || c.phone} into current bill.`,
+              });
+            }}
+          />
+        </main>
+      )}
+
+      {activeView === "bills" && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosBillsView
+            token={token}
+            onPrintOrder={(ord) => {
+              setLastOrder(ord);
+              setTimeout(() => window.print(), 100);
+            }}
+            onStoreUpdate={(s) => setStore(s)}
+          />
+        </main>
+      )}
+
+      {activeView === "products" && employee.canManageProducts && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosProductsView token={token} />
+        </main>
+      )}
+
+      {activeView === "sessions" && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosSessionsView
+            token={token}
+            activeSession={activeSession}
+            onSessionChange={setActiveSession}
+            terminals={terminals}
+            sections={sections}
+            activeTerminalId={activeTerminalId}
+            activeSectionId={activeSectionId}
+          />
+        </main>
+      )}
+
+      {activeView === "reports" && employee.canViewSalesReports && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosReportsView token={token} />
+        </main>
+      )}
 
       {/* Split / Cash Tender Payment Modal */}
       {splitOpen && (
@@ -1355,163 +1468,9 @@ export function PosTerminal() {
         </div>
       )}
 
-      {/* Recent Bills & Returns Modal */}
-      {historyOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
-          <div className="w-full max-w-3xl max-h-[85vh] rounded-2xl bg-white shadow-xl flex flex-col overflow-hidden">
-            <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
-              <h2 className="text-sm font-bold">Recent POS Bills &amp; Returns</h2>
-              <button type="button" onClick={() => setHistoryOpen(false)}>
-                <X className="size-4" />
-              </button>
-            </div>
-
-            <div className="p-4 border-b border-slate-100 flex gap-2">
-              <input
-                value={historyQuery}
-                onChange={(e) => setHistoryQuery(e.target.value)}
-                placeholder="Search Invoice # or Phone..."
-                className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={() => openHistory(historyQuery)}
-                className="rounded-lg bg-slate-900 px-4 py-1.5 text-xs font-bold text-white"
-              >
-                Search
-              </button>
-            </div>
-
-            <div className="flex-1 overflow-y-auto p-4 space-y-3">
-              {returnTarget ? (
-                <form onSubmit={handleProcessReturn} className="space-y-3 rounded-xl border border-amber-300 bg-amber-50/50 p-4">
-                  <div className="flex items-center justify-between">
-                    <h3 className="text-xs font-bold">Return Items from {returnTarget.number}</h3>
-                    <button type="button" onClick={() => setReturnTarget(null)} className="text-xs text-slate-500">
-                      Cancel
-                    </button>
-                  </div>
-                  <div className="space-y-2">
-                    {returnTarget.items.map((item) => (
-                      <div key={item.id} className="flex items-center justify-between text-xs bg-white p-2 rounded border border-slate-200">
-                        <div>
-                          <p className="font-semibold">{item.productName}</p>
-                          <p className="text-[11px] text-slate-500">
-                            {item.variantLabel} • Sold Qty: {item.quantity}
-                          </p>
-                        </div>
-                        <input
-                          type="number"
-                          min={0}
-                          max={item.quantity}
-                          value={returnQuantities[item.id] ?? 0}
-                          onChange={(e) =>
-                            setReturnQuantities((prev) => ({
-                              ...prev,
-                              [item.id]: Math.max(0, Math.min(item.quantity, Number(e.target.value) || 0)),
-                            }))
-                          }
-                          className="w-16 rounded border border-slate-300 px-2 py-1 text-center"
-                        />
-                      </div>
-                    ))}
-                  </div>
-                  <input
-                    value={returnReason}
-                    onChange={(e) => setReturnReason(e.target.value)}
-                    placeholder="Return reason"
-                    required
-                    className="w-full rounded border border-slate-300 px-3 py-1.5 text-xs bg-white"
-                  />
-                  <button
-                    type="submit"
-                    disabled={returning}
-                    className="rounded-lg bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950"
-                  >
-                    {returning ? "Processing..." : "Confirm Return & Restock"}
-                  </button>
-                </form>
-              ) : recentOrders.length === 0 ? (
-                <p className="text-center py-10 text-xs text-slate-400">No recent POS bills found.</p>
-              ) : (
-                recentOrders.map((ord) => (
-                  <div key={ord.id} className="rounded-xl border border-slate-200 p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div>
-                      <p className="font-mono font-bold text-slate-900">
-                        {ord.number}{" "}
-                        <span className="ml-1 rounded bg-slate-100 px-1.5 py-0.5 text-[10px] font-sans">
-                          {ord.status}
-                        </span>
-                      </p>
-                      <p className="text-[11px] text-slate-500">
-                        {ord.customer.name} ({ord.customer.phone}) • Billed by{" "}
-                        {ord.billedBy?.name || "Staff"} • {new Date(ord.createdAt).toLocaleString("en-IN")}
-                      </p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-slate-900">{formatInr(ord.totalPaise)}</span>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setLastOrder(ord);
-                          setTimeout(() => window.print(), 100);
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-slate-300 px-2.5 py-1 hover:bg-slate-50"
-                      >
-                        <Printer className="size-3" /> Reprint
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setReturnTarget(ord);
-                          setReturnQuantities({});
-                        }}
-                        className="inline-flex items-center gap-1 rounded border border-amber-300 bg-amber-50 px-2.5 py-1 text-amber-900 hover:bg-amber-100"
-                      >
-                        <RotateCcw className="size-3" /> Return
-                      </button>
-                    </div>
-                  </div>
-                ))
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Bill-Based Session Modal */}
-      <SessionModal
-        open={sessionOpen}
-        onClose={() => setSessionOpen(false)}
-        token={token}
-        activeSession={activeSession}
-        onSessionChange={setActiveSession}
-        terminals={terminals}
-        sections={sections}
-        activeTerminalId={activeTerminalId}
-        activeSectionId={activeSectionId}
-      />
-
-      {/* Role-Gated Products Add/Edit Modal */}
-      {employee.canManageProducts && (
-        <PosProductsModal
-          open={productsOpen}
-          onClose={() => setProductsOpen(false)}
-          token={token}
-        />
-      )}
-
-      {/* Owner-Only Sales Dashboard & Reports Modal */}
-      {employee.canViewSalesReports && (
-        <PosReportsModal
-          open={reportsOpen}
-          onClose={() => setReportsOpen(false)}
-          token={token}
-        />
-      )}
-
       {/* Hidden 80mm Thermal Receipt */}
       <ReceiptPrint order={lastOrder} store={store} />
+      </div>
     </div>
   );
 }

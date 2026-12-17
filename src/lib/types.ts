@@ -77,12 +77,28 @@ export type PosManagedProduct = {
   }>;
 };
 
+export type PosCustomerListRow = {
+  id: string;
+  name: string;
+  phone: string | null;
+  email: string | null;
+  orderCount: number;
+  totalSpentPaise: number;
+  lastOrderAt: string | null;
+};
+
 export type PosSalesReport = {
   summary: {
     range: string;
     totalOrders: number;
     totalRevenuePaise: number;
     totalTaxPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    igstPaise: number;
+    refundsOutPaise: number;
+    returnedOrdersCount: number;
+    netCollectionPaise: number;
     web: { orders: number; revenuePaise: number };
     pos: { orders: number; revenuePaise: number };
     payments: { RAZORPAY: number; CASH: number; UPI: number; CARD: number };
@@ -93,10 +109,13 @@ export type PosSalesReport = {
     id: string;
     employeeName: string;
     terminalName: string;
+    terminalCode: string;
     sectionName: string | null;
     status: "OPEN" | "CLOSED";
     openedAt: string;
     closedAt: string | null;
+    openingNote: string | null;
+    closingNote: string | null;
     totalBillsCount: number;
     returnedBillsCount: number;
     totalUnitsSold: number;

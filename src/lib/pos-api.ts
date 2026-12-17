@@ -1,6 +1,7 @@
 import type {
   PosCatalogMeta,
   PosCustomer,
+  PosCustomerListRow,
   PosEmployee,
   PosLookupItem,
   PosManagedProduct,
@@ -292,6 +293,15 @@ export function posUpdateVariant(
       token,
       body: input,
     },
+  );
+}
+
+export function posListCustomers(token: string, q?: string) {
+  const params = new URLSearchParams();
+  if (q?.trim()) params.set("q", q.trim());
+  return posFetch<{ customers: PosCustomerListRow[] }>(
+    `/api/pos/customers${params.toString() ? `?${params.toString()}` : ""}`,
+    { token },
   );
 }
 
