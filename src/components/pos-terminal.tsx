@@ -2,11 +2,14 @@
 
 import * as React from "react";
 import {
+  BarChart3,
   Barcode,
+  Clock,
   CreditCard,
   History,
   LogOut,
   Minus,
+  Package,
   Plus,
   Printer,
   RotateCcw,
@@ -21,6 +24,7 @@ import {
   posCreateOrder,
   posEvaluatePricing,
   posListOrders,
+  posListSessions,
   posLogin,
   posLookupCustomer,
   posLookupProducts,
@@ -35,10 +39,14 @@ import {
   type PosOrder,
   type PosPaymentInput,
   type PosSection,
+  type PosSession,
   type PosStoreInfo,
   type PosTerminal,
 } from "@/lib/types";
+import { PosProductsModal } from "./pos-products-modal";
+import { PosReportsModal } from "./pos-reports-modal";
 import { ReceiptPrint } from "./receipt-print";
+import { SessionModal } from "./session-modal";
 
 type CartLine = {
   item: PosLookupItem;
@@ -63,6 +71,10 @@ export function PosTerminal() {
   const [activeSectionId, setActiveSectionId] = React.useState<string>("");
   const [activeTerminalId, setActiveTerminalId] = React.useState<string>("");
   const [store, setStore] = React.useState<PosStoreInfo | null>(null);
+  const [activeSession, setActiveSession] = React.useState<PosSession | null>(null);
+  const [sessionOpen, setSessionOpen] = React.useState(false);
+  const [productsOpen, setProductsOpen] = React.useState(false);
+  const [reportsOpen, setReportsOpen] = React.useState(false);
 
   // Login Form
   const [loginEmail, setLoginEmail] = React.useState("");
@@ -124,6 +136,7 @@ export function PosTerminal() {
         setActiveSectionId(data.sectionId || data.sections[0]?.id || "");
         setActiveTerminalId(data.terminalId || data.terminals[0]?.id || "");
         setStore(data.store);
+        setActiveSession(data.activeSession ?? null);
       })
       .catch(() => {
         localStorage.removeItem(STORAGE_KEY);
@@ -397,6 +410,9 @@ export function PosTerminal() {
           type: "ok",
           text: `Bill ${res.order.number} saved (${formatInr(res.order.totalPaise)}).`,
         });
+        posListSessions(token)
+          .then((s) => setActiveSession(s.activeSession))
+          .catch(() => {});
         setTimeout(() => window.print(), 150);
       } catch (err) {
         if (err instanceof PosApiError && err.status === 401) {
@@ -519,6 +535,7 @@ export function PosTerminal() {
       setActiveSectionId(res.section?.id || res.sections[0]?.id || "");
       setActiveTerminalId(res.terminal?.id || res.terminals[0]?.id || "");
       setStore(res.store);
+      setActiveSession(res.activeSession ?? null);
       setLoginPassword("");
     } catch (err) {
       setLoginError(err instanceof Error ? err.message : "Invalid credentials.");
@@ -695,6 +712,39 @@ export function PosTerminal() {
                 </option>
               ))}
             </select>
+          )}
+
+          <button
+            type="button"
+            onClick={() => setSessionOpen(true)}
+            className={`inline-flex items-center gap-1 rounded border px-2.5 py-1 ${
+              activeSession
+                ? "border-emerald-500/40 bg-emerald-500/15 text-emerald-300 hover:bg-emerald-500/25"
+                : "border-amber-400/40 bg-amber-400/15 text-amber-300 hover:bg-amber-400/25"
+            }`}
+          >
+            <Clock className="size-3.5" />
+            {activeSession ? `Session (${activeSession.totalBillsCount} bills)` : "Open Session"}
+          </button>
+
+          {employee.canManageProducts && (
+            <button
+              type="button"
+              onClick={() => setProductsOpen(true)}
+              className="inline-flex items-center gap-1 rounded border border-slate-700 bg-slate-900 px-2.5 py-1 hover:bg-slate-800"
+            >
+              <Package className="size-3.5 text-amber-300" /> Products
+            </button>
+          )}
+
+          {employee.canViewSalesReports && (
+            <button
+              type="button"
+              onClick={() => setReportsOpen(true)}
+              className="inline-flex items-center gap-1 rounded border border-amber-400/40 bg-amber-400/10 px-2.5 py-1 text-amber-300 hover:bg-amber-400/20"
+            >
+              <BarChart3 className="size-3.5" /> Sales &amp; Reports
+            </button>
           )}
 
           <button
@@ -1427,6 +1477,37 @@ export function PosTerminal() {
             </div>
           </div>
         </div>
+      )}
+
+      {/* Bill-Based Session Modal */}
+      <SessionModal
+        open={sessionOpen}
+        onClose={() => setSessionOpen(false)}
+        token={token}
+        activeSession={activeSession}
+        onSessionChange={setActiveSession}
+        terminals={terminals}
+        sections={sections}
+        activeTerminalId={activeTerminalId}
+        activeSectionId={activeSectionId}
+      />
+
+      {/* Role-Gated Products Add/Edit Modal */}
+      {employee.canManageProducts && (
+        <PosProductsModal
+          open={productsOpen}
+          onClose={() => setProductsOpen(false)}
+          token={token}
+        />
+      )}
+
+      {/* Owner-Only Sales Dashboard & Reports Modal */}
+      {employee.canViewSalesReports && (
+        <PosReportsModal
+          open={reportsOpen}
+          onClose={() => setReportsOpen(false)}
+          token={token}
+        />
       )}
 
       {/* Hidden 80mm Thermal Receipt */}

@@ -1,10 +1,14 @@
 import type {
+  PosCatalogMeta,
   PosCustomer,
   PosEmployee,
   PosLookupItem,
+  PosManagedProduct,
   PosOrder,
   PosPaymentInput,
+  PosSalesReport,
   PosSection,
+  PosSession,
   PosStoreInfo,
   PosTerminal,
 } from "./types";
@@ -60,6 +64,7 @@ export type PosLoginResponse = {
   section: PosSection | null;
   sections: PosSection[];
   terminals: PosTerminal[];
+  activeSession: PosSession | null;
   store: PosStoreInfo;
 };
 
@@ -83,6 +88,7 @@ export function posMe(token: string) {
     sectionId: string | null;
     sections: PosSection[];
     terminals: PosTerminal[];
+    activeSession: PosSession | null;
     store: PosStoreInfo;
   }>("/api/pos/auth/me", { token });
 }
@@ -200,4 +206,95 @@ export function posReturnOrder(
     token,
     body: input,
   });
+}
+
+export function posListSessions(token: string) {
+  return posFetch<{ activeSession: PosSession | null; sessions: PosSession[] }>(
+    "/api/pos/sessions",
+    { token },
+  );
+}
+
+export function posOpenSession(
+  token: string,
+  input: { terminalId: string; sectionId?: string; openingNote?: string },
+) {
+  return posFetch<{ session: PosSession; alreadyOpen: boolean }>("/api/pos/sessions/open", {
+    method: "POST",
+    token,
+    body: input,
+  });
+}
+
+export function posCloseSession(token: string, sessionId: string, closingNote?: string) {
+  return posFetch<{ session: PosSession }>(
+    `/api/pos/sessions/${encodeURIComponent(sessionId)}/close`,
+    {
+      method: "POST",
+      token,
+      body: closingNote ? { closingNote } : {},
+    },
+  );
+}
+
+export function posGetCatalogMeta(token: string) {
+  return posFetch<PosCatalogMeta>("/api/pos/catalog/meta", { token });
+}
+
+export function posListManagedProducts(token: string, q?: string) {
+  const params = new URLSearchParams();
+  if (q?.trim()) params.set("q", q.trim());
+  return posFetch<{ products: PosManagedProduct[] }>(
+    `/api/pos/products${params.toString() ? `?${params.toString()}` : ""}`,
+    { token },
+  );
+}
+
+export function posCreateProduct(token: string, input: Record<string, unknown>) {
+  return posFetch<{ id: string; slug: string; name: string }>("/api/pos/products", {
+    method: "POST",
+    token,
+    body: input,
+  });
+}
+
+export function posUpdateProduct(
+  token: string,
+  productId: string,
+  input: { name?: string; gstRate?: number; hsnCode?: string | null },
+) {
+  return posFetch<{ id: string; name: string; gstRate: number; hsnCode: string | null }>(
+    `/api/pos/products/${encodeURIComponent(productId)}`,
+    {
+      method: "PATCH",
+      token,
+      body: input,
+    },
+  );
+}
+
+export function posUpdateVariant(
+  token: string,
+  variantId: string,
+  input: {
+    pricePaise?: number;
+    mrpPaise?: number;
+    onHand?: number;
+    barcode?: string | null;
+    rackLocation?: string | null;
+    sectionId?: string | null;
+  },
+) {
+  return posFetch<{ id: string; sku: string; pricePaise: number; mrpPaise: number }>(
+    `/api/pos/variants/${encodeURIComponent(variantId)}`,
+    {
+      method: "PATCH",
+      token,
+      body: input,
+    },
+  );
+}
+
+export function posGetReports(token: string, range: "today" | "7d" | "30d" | "all" = "today") {
+  return posFetch<PosSalesReport>(`/api/pos/reports?range=${encodeURIComponent(range)}`, { token });
 }

@@ -19,6 +19,90 @@ export type PosEmployee = {
   email: string | null;
   role: "STAFF" | "MANAGER" | "OWNER" | string;
   canOverrideDiscount: boolean;
+  canManageProducts?: boolean;
+  canViewSalesReports?: boolean;
+};
+
+export type PosSession = {
+  id: string;
+  employeeId: string;
+  employeeName: string | null;
+  terminalId: string;
+  terminalName: string;
+  terminalCode: string;
+  sectionId: string | null;
+  sectionName: string | null;
+  status: "OPEN" | "CLOSED";
+  openedAt: string;
+  closedAt: string | null;
+  openingNote: string | null;
+  closingNote: string | null;
+  totalBillsCount: number;
+  returnedBillsCount: number;
+  totalUnitsSold: number;
+  firstBillNumber: string | null;
+  lastBillNumber: string | null;
+};
+
+export type PosCatalogMeta = {
+  categories: Array<{ id: string; name: string; slug: string; level: number; parentId: string | null }>;
+  brands: Array<{ id: string; name: string; slug: string }>;
+  sections: PosSection[];
+};
+
+export type PosManagedProduct = {
+  id: string;
+  name: string;
+  slug: string;
+  status: string;
+  categoryId: string;
+  categoryName: string;
+  brandId: string | null;
+  brandName: string | null;
+  hsnCode: string | null;
+  gstRate: number;
+  variants: Array<{
+    id: string;
+    sku: string;
+    barcode: string | null;
+    size: string | null;
+    colorName: string | null;
+    pricePaise: number;
+    mrpPaise: number;
+    rackLocation: string | null;
+    sectionId: string | null;
+    isActive: boolean;
+    onHand: number;
+    available: number;
+  }>;
+};
+
+export type PosSalesReport = {
+  summary: {
+    range: string;
+    totalOrders: number;
+    totalRevenuePaise: number;
+    totalTaxPaise: number;
+    web: { orders: number; revenuePaise: number };
+    pos: { orders: number; revenuePaise: number };
+    payments: { RAZORPAY: number; CASH: number; UPI: number; CARD: number };
+  };
+  employees: Array<{ name: string; orders: number; revenuePaise: number }>;
+  sections: Array<{ name: string; orders: number; revenuePaise: number }>;
+  sessions: Array<{
+    id: string;
+    employeeName: string;
+    terminalName: string;
+    sectionName: string | null;
+    status: "OPEN" | "CLOSED";
+    openedAt: string;
+    closedAt: string | null;
+    totalBillsCount: number;
+    returnedBillsCount: number;
+    totalUnitsSold: number;
+    firstBillNumber: string | null;
+    lastBillNumber: string | null;
+  }>;
 };
 
 export type PosStoreInfo = {
