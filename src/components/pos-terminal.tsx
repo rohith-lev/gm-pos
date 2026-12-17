@@ -1222,7 +1222,7 @@ export function PosTerminal() {
               setLastOrder(ord);
               setTimeout(() => window.print(), 100);
             }}
-            onStoreUpdate={(s) => setStore(s)}
+            onStoreUpdate={setStore}
           />
         </main>
       )}

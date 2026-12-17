@@ -65,12 +65,24 @@ export function PosProductsView({ token }: { token: string }) {
   async function saveVariant(variantId: string) {
     const draft = variantEdits[variantId];
     if (!draft) return;
+    const pricePaise = Math.round((Number(draft.priceRupees) || 0) * 100);
+    const mrpPaise = Math.round((Number(draft.mrpRupees) || 0) * 100);
+    const onHand = Math.floor(Number(draft.onHand));
+    if (pricePaise <= 0) {
+      setBanner({ type: "err", text: "Selling price must be greater than ₹0." });
+      return;
+    }
+    if (mrpPaise < pricePaise) {
+      setBanner({ type: "err", text: "MRP cannot be less than Selling Price." });
+      return;
+    }
+    if (!Number.isFinite(onHand) || onHand < 0) {
+      setBanner({ type: "err", text: "Stock quantity must be 0 or more." });
+      return;
+    }
     setSavingId(variantId);
     setBanner(null);
     try {
-      const pricePaise = Math.round((Number(draft.priceRupees) || 0) * 100);
-      const mrpPaise = Math.round((Number(draft.mrpRupees) || 0) * 100);
-      const onHand = Math.max(0, Math.floor(Number(draft.onHand) || 0));
       await posUpdateVariant(token, variantId, {
         pricePaise,
         mrpPaise,
@@ -90,15 +102,20 @@ export function PosProductsView({ token }: { token: string }) {
   async function saveProductHeader(productId: string) {
     const draft = productEdits[productId];
     if (!draft) return;
+    const trimmedName = draft.name.trim();
+    if (trimmedName.length < 2) {
+      setBanner({ type: "err", text: "Product name must be at least 2 characters." });
+      return;
+    }
     setSavingId(productId);
     setBanner(null);
     try {
       await posUpdateProduct(token, productId, {
-        name: draft.name.trim(),
+        name: trimmedName,
         gstRate: Math.max(0, Math.min(28, Number(draft.gstRate) || 0)),
         hsnCode: draft.hsnCode.trim() || null,
       });
-      setBanner({ type: "ok", text: `Updated product "${draft.name.trim()}".` });
+      setBanner({ type: "ok", text: `Updated product "${trimmedName}".` });
       void loadProducts(query);
     } catch (err) {
       setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to update product." });

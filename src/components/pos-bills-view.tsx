@@ -23,20 +23,23 @@ export function PosBillsView({
   const [returnReason, setReturnReason] = React.useState("Size / Customer Exchange");
   const [returning, setReturning] = React.useState(false);
 
+  const onStoreUpdateRef = React.useRef(onStoreUpdate);
+  onStoreUpdateRef.current = onStoreUpdate;
+
   const load = React.useCallback(
     async (q = "") => {
       setLoading(true);
       try {
         const res = await posListOrders(token, q);
         setOrders(res.orders);
-        onStoreUpdate(res.store);
+        onStoreUpdateRef.current(res.store);
       } catch (err) {
         setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to load bills." });
       } finally {
         setLoading(false);
       }
     },
-    [token, onStoreUpdate],
+    [token],
   );
 
   React.useEffect(() => {
