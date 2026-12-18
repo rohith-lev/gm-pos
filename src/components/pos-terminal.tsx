@@ -236,6 +236,7 @@ export function PosTerminal() {
   }, [serverTotals, cart, extraDiscountPaise]);
 
   const canPay =
+    Boolean(activeSession) &&
     cart.length > 0 &&
     !submitting &&
     pricingStatus === "ready" &&
@@ -850,7 +851,30 @@ export function PosTerminal() {
       )}
 
       {/* Main Split Grid (Billing Counter) */}
-      {activeView === "billing" && (
+      {activeView === "billing" && !activeSession && (
+        <main className="flex-1 flex items-center justify-center p-6 print:hidden">
+          <div className="w-full max-w-md rounded-2xl border border-amber-300 bg-white p-6 text-center shadow-sm space-y-4">
+            <div className="mx-auto flex size-12 items-center justify-center rounded-full bg-amber-100 text-amber-700">
+              <Clock className="size-6" />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-base font-bold text-slate-900">Counter Session Required</h2>
+              <p className="text-xs text-slate-600">
+                Open a bill-based counter session before scanning items or starting a new bill.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => setActiveView("sessions")}
+              className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              Open Counter Session
+            </button>
+          </div>
+        </main>
+      )}
+
+      {activeView === "billing" && activeSession && (
       <main className="flex-1 grid lg:grid-cols-12 gap-4 p-4 print:hidden">
         {/* Left: Scan + Cart */}
         <div className="lg:col-span-8 flex flex-col gap-3">
