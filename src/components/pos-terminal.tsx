@@ -487,13 +487,27 @@ export function PosTerminal() {
         return;
       }
       if (activeView !== "billing") return;
+      const target = e.target as HTMLElement | null;
+      const isTyping =
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable);
+
       if (e.key === "F1") {
         e.preventDefault();
         clearBill();
-      } else if (e.key === "F2") {
+      } else if (e.key === "F2" || (!isTyping && !e.ctrlKey && !e.altKey && !e.metaKey && e.key.toLowerCase() === "f")) {
         e.preventDefault();
         scanInputRef.current?.focus();
         scanInputRef.current?.select();
+        if (scannerStatus !== "connected") {
+          setStatusBanner({
+            type: "err",
+            text: "Barcode scanner is not synced. Click Sync Scanner to connect a USB scanner, or type/scan in Keyboard-Wedge mode.",
+          });
+        }
       } else if (e.key === "F4") {
         e.preventDefault();
         phoneInputRef.current?.focus();
@@ -517,7 +531,7 @@ export function PosTerminal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [token, activeView, canPay, totals.totalPaise, lastOrder, splitOpen, mobileNavOpen, searchResults.length, clearBill, openSplitModal, submitBill]);
+  }, [token, activeView, canPay, totals.totalPaise, lastOrder, splitOpen, mobileNavOpen, searchResults.length, scannerStatus, clearBill, openSplitModal, submitBill]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -898,9 +912,22 @@ export function PosTerminal() {
           }`}
         >
           <span>{statusBanner.text}</span>
-          <button type="button" onClick={() => setStatusBanner(null)}>
-            <X className="size-3.5" />
-          </button>
+          <div className="flex items-center gap-2">
+            {statusBanner.type === "err" &&
+              scannerStatus !== "connected" &&
+              statusBanner.text.toLowerCase().includes("scanner") && (
+                <button
+                  type="button"
+                  onClick={() => void connectSerialScanner()}
+                  className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-800"
+                >
+                  Sync Scanner
+                </button>
+              )}
+            <button type="button" onClick={() => setStatusBanner(null)}>
+              <X className="size-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
