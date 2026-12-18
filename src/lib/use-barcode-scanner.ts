@@ -8,6 +8,7 @@ type SerialPortLike = {
   open: (options: { baudRate: number }) => Promise<void>;
   close: () => Promise<void>;
   readable: ReadableStream<Uint8Array> | null;
+  getInfo?: () => { usbVendorId?: number; usbProductId?: number };
 };
 
 type SerialNavigatorLike = {
@@ -119,9 +120,10 @@ export function useBarcodeScanner({
       try {
         const ports = await serial.getPorts();
         if (cancelled) return;
-        if (ports.length > 0 && ports[0]) {
+        const usbPorts = ports.filter((p) => Boolean(p.getInfo?.()?.usbVendorId));
+        if (usbPorts.length > 0 && usbPorts[0]) {
           hadPairedPortRef.current = true;
-          void openAndReadPort(ports[0], fromConnectEvent);
+          void openAndReadPort(usbPorts[0], fromConnectEvent);
         } else {
           setStatus(hadPairedPortRef.current ? "disconnected" : "not_paired");
         }
@@ -167,6 +169,15 @@ export function useBarcodeScanner({
     }
     try {
       const port = await serial.requestPort();
+      const info = port.getInfo?.();
+      if (!info?.usbVendorId) {
+        setStatus("not_paired");
+        onNoticeRef.current?.({
+          type: "err",
+          text: "No USB barcode scanner selected (ttyS0–ttyS3 are built-in PC ports). Plug in a USB scanner (ttyUSB0 / ttyACM0) or use Keyboard-Wedge mode.",
+        });
+        return;
+      }
       await openAndReadPort(port, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
