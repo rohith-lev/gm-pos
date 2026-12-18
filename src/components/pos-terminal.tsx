@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import {
+  AlertTriangle,
   BarChart3,
   Barcode,
   Clock,
@@ -42,6 +43,7 @@ import {
   type PosStoreInfo,
   type PosTerminal,
 } from "@/lib/types";
+import { useBarcodeScanner } from "@/lib/use-barcode-scanner";
 import { PosBillsView } from "./pos-bills-view";
 import { PosCustomersView } from "./pos-customers-view";
 import { PosProductsView } from "./pos-products-view";
@@ -301,27 +303,43 @@ export function PosTerminal() {
     );
   };
 
+  const lookupAndAddCode = React.useCallback(
+    async (rawCode: string) => {
+      const q = rawCode.trim();
+      if (!token || !q) return;
+      setSearching(true);
+      try {
+        const data = await posLookupProducts(token, q);
+        if (data.exactMatch && data.items[0]) {
+          addItemToCart(data.items[0]);
+          setScanQuery("");
+          setSearchResults([]);
+        } else {
+          setSearchResults(data.items);
+          if (data.items.length === 0) {
+            setStatusBanner({ type: "err", text: `No product found matching "${q}".` });
+          }
+        }
+      } catch (err) {
+        handleApiFailure(err);
+      } finally {
+        setSearching(false);
+      }
+    },
+    [token, addItemToCart],
+  );
+
+  const { scannerStatus, connectSerialScanner } = useBarcodeScanner({
+    enabled: Boolean(token && activeView === "billing" && activeSession),
+    onScan: (code) => {
+      void lookupAndAddCode(code);
+    },
+    onStatusNotice: (notice) => setStatusBanner(notice),
+  });
+
   async function handleScanSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (!token || !scanQuery.trim()) return;
-    setSearching(true);
-    try {
-      const data = await posLookupProducts(token, scanQuery.trim());
-      if (data.exactMatch && data.items[0]) {
-        addItemToCart(data.items[0]);
-        setScanQuery("");
-        setSearchResults([]);
-      } else {
-        setSearchResults(data.items);
-        if (data.items.length === 0) {
-          setStatusBanner({ type: "err", text: `No product found matching "${scanQuery.trim()}".` });
-        }
-      }
-    } catch (err) {
-      handleApiFailure(err);
-    } finally {
-      setSearching(false);
-    }
+    await lookupAndAddCode(scanQuery);
   }
 
   async function handleCustomerLookup() {
@@ -799,6 +817,26 @@ export function PosTerminal() {
 
             <button
               type="button"
+              onClick={() => void connectSerialScanner()}
+              title="Pair a USB Serial barcode scanner for disconnect alerts (Keyboard-Wedge scanning is always active)"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
+                scannerStatus === "connected"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : scannerStatus === "disconnected"
+                    ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100 animate-pulse"
+                    : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Barcode className="size-3.5" />
+              {scannerStatus === "connected"
+                ? "Scanner Connected"
+                : scannerStatus === "disconnected"
+                  ? "Scanner Disconnected"
+                  : "Sync Scanner"}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveView("sessions")}
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
                 activeSession
@@ -821,6 +859,22 @@ export function PosTerminal() {
             )}
           </div>
         </header>
+
+        {scannerStatus === "disconnected" && (
+          <div className="bg-red-600 text-white px-4 py-2 text-xs font-semibold flex flex-wrap items-center justify-between gap-2 print:hidden">
+            <span className="flex items-center gap-2">
+              <AlertTriangle className="size-4 shrink-0" />
+              Barcode scanner is not connected! Check the USB cable or reconnect your scanner.
+            </span>
+            <button
+              type="button"
+              onClick={() => void connectSerialScanner()}
+              className="rounded-lg bg-white px-3 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50"
+            >
+              Reconnect Scanner
+            </button>
+          </div>
+        )}
 
         {/* Shortcut Strip (Billing Counter only) */}
         {activeView === "billing" && (
@@ -865,6 +919,26 @@ export function PosTerminal() {
             </div>
             <button
               type="button"
+              onClick={() => void connectSerialScanner()}
+              title="Pair a USB Serial barcode scanner for disconnect alerts (Keyboard-Wedge scanning is always active)"
+              className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
+                scannerStatus === "connected"
+                  ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
+                  : scannerStatus === "disconnected"
+                    ? "border-red-300 bg-red-50 text-red-700 hover:bg-red-100 animate-pulse"
+                    : "border-slate-300 bg-slate-50 text-slate-700 hover:bg-slate-100"
+              }`}
+            >
+              <Barcode className="size-3.5" />
+              {scannerStatus === "connected"
+                ? "Scanner Connected"
+                : scannerStatus === "disconnected"
+                  ? "Scanner Disconnected"
+                  : "Sync Scanner"}
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveView("sessions")}
               className="w-full rounded-xl bg-slate-900 py-2.5 text-xs font-bold text-white hover:bg-slate-800"
             >
@@ -883,6 +957,7 @@ export function PosTerminal() {
               <Barcode className="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-slate-400" />
               <input
                 ref={scanInputRef}
+                data-pos-scan-input="true"
                 autoFocus
                 value={scanQuery}
                 onChange={(e) => setScanQuery(e.target.value)}
