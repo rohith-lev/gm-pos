@@ -1,8 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { Package, Save, Search } from "lucide-react";
-import { posListManagedProducts, posUpdateProduct, posUpdateVariant } from "@/lib/pos-api";
+import { Package, Plus, Save, Search, X } from "lucide-react";
+import { posCreateProduct, posListManagedProducts, posUpdateProduct } from "@/lib/pos-api";
 import type { PosManagedProduct } from "@/lib/types";
 
 export function PosProductsView({ token }: { token: string }) {
@@ -11,15 +11,36 @@ export function PosProductsView({ token }: { token: string }) {
   const [loading, setLoading] = React.useState(false);
   const [savingId, setSavingId] = React.useState<string | null>(null);
   const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
+  const [showAdd, setShowAdd] = React.useState(false);
 
-  const [productEdits, setProductEdits] = React.useState<
-    Record<string, { name: string; gstRate: string; hsnCode: string }>
-  >({});
+  // Add form
+  const [newName, setNewName] = React.useState("");
+  const [newSku, setNewSku] = React.useState("");
+  const [newBarcode, setNewBarcode] = React.useState("");
+  const [newCategory, setNewCategory] = React.useState("General");
+  const [newSize, setNewSize] = React.useState("");
+  const [newColor, setNewColor] = React.useState("");
+  const [newMrp, setNewMrp] = React.useState("");
+  const [newPrice, setNewPrice] = React.useState("");
+  const [newGst, setNewGst] = React.useState("5");
+  const [newHsn, setNewHsn] = React.useState("61091000");
+  const [newStock, setNewStock] = React.useState("0");
+  const [newRack, setNewRack] = React.useState("");
+  const [creating, setCreating] = React.useState(false);
 
-  const [variantEdits, setVariantEdits] = React.useState<
+  const [edits, setEdits] = React.useState<
     Record<
       string,
-      { priceRupees: string; mrpRupees: string; onHand: string; barcode: string; rackLocation: string }
+      {
+        name: string;
+        priceRupees: string;
+        mrpRupees: string;
+        stock: string;
+        gstRate: string;
+        hsnCode: string;
+        barcode: string;
+        rackLocation: string;
+      }
     >
   >({});
 
@@ -29,28 +50,22 @@ export function PosProductsView({ token }: { token: string }) {
       try {
         const res = await posListManagedProducts(token, q);
         setProducts(res.products);
-        const pEdits: typeof productEdits = {};
-        const vEdits: typeof variantEdits = {};
+        const nextEdits: typeof edits = {};
         for (const p of res.products) {
-          pEdits[p.id] = {
+          nextEdits[p.id] = {
             name: p.name,
+            priceRupees: String(p.pricePaise / 100),
+            mrpRupees: String(p.mrpPaise / 100),
+            stock: String(p.stock),
             gstRate: String(p.gstRate),
             hsnCode: p.hsnCode || "61091000",
+            barcode: p.barcode || "",
+            rackLocation: p.rackLocation || "",
           };
-          for (const v of p.variants) {
-            vEdits[v.id] = {
-              priceRupees: String(v.pricePaise / 100),
-              mrpRupees: String(v.mrpPaise / 100),
-              onHand: String(v.onHand),
-              barcode: v.barcode || "",
-              rackLocation: v.rackLocation || "",
-            };
-          }
         }
-        setProductEdits(pEdits);
-        setVariantEdits(vEdits);
+        setEdits(nextEdits);
       } catch (err) {
-        setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to load products." });
+        setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to load POS products." });
       } finally {
         setLoading(false);
       }
@@ -62,63 +77,96 @@ export function PosProductsView({ token }: { token: string }) {
     void loadProducts("");
   }, [loadProducts]);
 
-  async function saveVariant(variantId: string) {
-    const draft = variantEdits[variantId];
-    if (!draft) return;
-    const pricePaise = Math.round((Number(draft.priceRupees) || 0) * 100);
-    const mrpPaise = Math.round((Number(draft.mrpRupees) || 0) * 100);
-    const onHand = Math.floor(Number(draft.onHand));
-    if (pricePaise <= 0) {
-      setBanner({ type: "err", text: "Selling price must be greater than ₹0." });
+  async function handleCreate(e: React.FormEvent) {
+    e.preventDefault();
+    const mrpPaise = Math.round((Number(newMrp) || 0) * 100);
+    const pricePaise = Math.round((Number(newPrice) || 0) * 100);
+    const stock = Math.max(0, Math.floor(Number(newStock) || 0));
+    if (newName.trim().length < 2) {
+      setBanner({ type: "err", text: "Product name must be at least 2 characters." });
+      return;
+    }
+    if (pricePaise < 100 || mrpPaise < pricePaise) {
+      setBanner({ type: "err", text: "Selling price must be >= ₹1 and MRP >= Selling price." });
+      return;
+    }
+
+    setCreating(true);
+    setBanner(null);
+    try {
+      const res = await posCreateProduct(token, {
+        name: newName.trim(),
+        ...(newSku.trim() ? { sku: newSku.trim().toUpperCase() } : {}),
+        ...(newBarcode.trim() ? { barcode: newBarcode.trim() } : {}),
+        categoryName: newCategory.trim() || "General",
+        ...(newSize.trim() ? { size: newSize.trim() } : {}),
+        ...(newColor.trim() ? { colorName: newColor.trim() } : {}),
+        mrpPaise,
+        pricePaise,
+        gstRate: Math.max(0, Math.min(28, Number(newGst) || 0)),
+        hsnCode: newHsn.trim() || "61091000",
+        stock,
+        ...(newRack.trim() ? { rackLocation: newRack.trim() } : {}),
+      });
+      setBanner({ type: "ok", text: `Added POS item "${res.product.name}" (${res.product.sku}).` });
+      setNewName("");
+      setNewSku("");
+      setNewBarcode("");
+      setNewSize("");
+      setNewColor("");
+      setNewMrp("");
+      setNewPrice("");
+      setNewStock("0");
+      setNewRack("");
+      setShowAdd(false);
+      await loadProducts(query);
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to add POS item." });
+    } finally {
+      setCreating(false);
+    }
+  }
+
+  async function saveItem(id: string) {
+    const d = edits[id];
+    if (!d) return;
+    const pricePaise = Math.round((Number(d.priceRupees) || 0) * 100);
+    const mrpPaise = Math.round((Number(d.mrpRupees) || 0) * 100);
+    const stock = Math.floor(Number(d.stock));
+    if (d.name.trim().length < 2) {
+      setBanner({ type: "err", text: "Product name must be at least 2 characters." });
+      return;
+    }
+    if (pricePaise < 100) {
+      setBanner({ type: "err", text: "Selling price must be at least ₹1." });
       return;
     }
     if (mrpPaise < pricePaise) {
       setBanner({ type: "err", text: "MRP cannot be less than Selling Price." });
       return;
     }
-    if (!Number.isFinite(onHand) || onHand < 0) {
-      setBanner({ type: "err", text: "Stock quantity must be 0 or more." });
+    if (!Number.isFinite(stock) || stock < 0) {
+      setBanner({ type: "err", text: "Stock must be 0 or more." });
       return;
     }
-    setSavingId(variantId);
+
+    setSavingId(id);
     setBanner(null);
     try {
-      await posUpdateVariant(token, variantId, {
+      await posUpdateProduct(token, id, {
+        name: d.name.trim(),
         pricePaise,
         mrpPaise,
-        onHand,
-        barcode: draft.barcode.trim() || null,
-        rackLocation: draft.rackLocation.trim() || null,
+        stock,
+        gstRate: Math.max(0, Math.min(28, Number(d.gstRate) || 0)),
+        hsnCode: d.hsnCode.trim() || "61091000",
+        barcode: d.barcode.trim() || null,
+        rackLocation: d.rackLocation.trim() || null,
       });
-      setBanner({ type: "ok", text: "Variant updated & synced across Website and POS." });
+      setBanner({ type: "ok", text: `Updated "${d.name.trim()}".` });
       void loadProducts(query);
     } catch (err) {
-      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to update variant." });
-    } finally {
-      setSavingId(null);
-    }
-  }
-
-  async function saveProductHeader(productId: string) {
-    const draft = productEdits[productId];
-    if (!draft) return;
-    const trimmedName = draft.name.trim();
-    if (trimmedName.length < 2) {
-      setBanner({ type: "err", text: "Product name must be at least 2 characters." });
-      return;
-    }
-    setSavingId(productId);
-    setBanner(null);
-    try {
-      await posUpdateProduct(token, productId, {
-        name: trimmedName,
-        gstRate: Math.max(0, Math.min(28, Number(draft.gstRate) || 0)),
-        hsnCode: draft.hsnCode.trim() || null,
-      });
-      setBanner({ type: "ok", text: `Updated product "${trimmedName}".` });
-      void loadProducts(query);
-    } catch (err) {
-      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to update product." });
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to update POS item." });
     } finally {
       setSavingId(null);
     }
@@ -130,220 +178,314 @@ export function PosProductsView({ token }: { token: string }) {
         <div>
           <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <Package className="size-5 text-amber-600" />
-            Product &amp; Stock Editor
+            POS Products &amp; Stock (Standalone)
           </h1>
           <p className="text-xs text-slate-500">
-            Update prices, GST/HSN, barcodes, rack locations, and stock levels (new products with photos are added in Store Admin).
+            Manage retail billing items, barcodes, prices, GST/HSN, and counter stock independently of the website.
           </p>
         </div>
 
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            void loadProducts(query);
-          }}
-          className="flex gap-2"
-        >
-          <input
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search product name, SKU, or barcode..."
-            className="w-64 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+        <div className="flex flex-wrap items-center gap-2">
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              void loadProducts(query);
+            }}
+            className="flex gap-2"
           >
-            <Search className="size-3.5" /> Search
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search name, SKU, or barcode..."
+              className="w-60 rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs focus:border-amber-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+            >
+              <Search className="size-3.5" /> Search
+            </button>
+          </form>
+
+          <button
+            type="button"
+            onClick={() => setShowAdd((v) => !v)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
+          >
+            {showAdd ? <X className="size-3.5" /> : <Plus className="size-3.5" />}
+            {showAdd ? "Cancel" : "Add POS Item"}
           </button>
-        </form>
+        </div>
       </div>
 
       {banner && (
         <div
-          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold ${
+          className={`rounded-xl border px-4 py-2.5 text-xs font-semibold flex items-center justify-between ${
             banner.type === "ok"
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"
               : "bg-red-50 border-red-200 text-red-700"
           }`}
         >
-          {banner.text}
+          <span>{banner.text}</span>
+          <button type="button" onClick={() => setBanner(null)}>
+            <X className="size-3.5" />
+          </button>
         </div>
+      )}
+
+      {showAdd && (
+        <form
+          onSubmit={handleCreate}
+          className="rounded-2xl border border-amber-300 bg-white p-4 shadow-xs space-y-3 text-xs"
+        >
+          <h2 className="font-bold text-slate-900">New Standalone POS Item</h2>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <label className="col-span-2 block">
+              <span className="text-[10px] font-semibold text-slate-500">Product Name *</span>
+              <input
+                required
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="e.g. Cotton Polo T-Shirt"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">SKU (auto if blank)</span>
+              <input
+                value={newSku}
+                onChange={(e) => setNewSku(e.target.value.toUpperCase())}
+                placeholder="POLO-BLK-M"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono uppercase"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Barcode</span>
+              <input
+                value={newBarcode}
+                onChange={(e) => setNewBarcode(e.target.value)}
+                placeholder="Scan or type barcode"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-mono"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Category</span>
+              <input
+                value={newCategory}
+                onChange={(e) => setNewCategory(e.target.value)}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Size</span>
+              <input
+                value={newSize}
+                onChange={(e) => setNewSize(e.target.value)}
+                placeholder="M / L / XL"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Color</span>
+              <input
+                value={newColor}
+                onChange={(e) => setNewColor(e.target.value)}
+                placeholder="Black / Navy"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Rack</span>
+              <input
+                value={newRack}
+                onChange={(e) => setNewRack(e.target.value)}
+                placeholder="F1-R2"
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">MRP (₹) *</span>
+              <input
+                required
+                type="number"
+                min={1}
+                step="0.01"
+                value={newMrp}
+                onChange={(e) => setNewMrp(e.target.value)}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Selling Price (₹) *</span>
+              <input
+                required
+                type="number"
+                min={1}
+                step="0.01"
+                value={newPrice}
+                onChange={(e) => setNewPrice(e.target.value)}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-semibold text-slate-500">Opening Stock</span>
+              <input
+                type="number"
+                min={0}
+                value={newStock}
+                onChange={(e) => setNewStock(e.target.value)}
+                className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <div className="grid grid-cols-2 gap-2">
+              <label className="block">
+                <span className="text-[10px] font-semibold text-slate-500">GST %</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={28}
+                  value={newGst}
+                  onChange={(e) => setNewGst(e.target.value)}
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5"
+                />
+              </label>
+              <label className="block">
+                <span className="text-[10px] font-semibold text-slate-500">HSN</span>
+                <input
+                  value={newHsn}
+                  onChange={(e) => setNewHsn(e.target.value)}
+                  className="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
+                />
+              </label>
+            </div>
+          </div>
+          <div className="flex justify-end">
+            <button
+              type="submit"
+              disabled={creating}
+              className="rounded-xl bg-slate-900 px-5 py-2 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+            >
+              {creating ? "Saving..." : "Save POS Item"}
+            </button>
+          </div>
+        </form>
       )}
 
       {loading ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-400">
-          Loading products...
+          Loading POS products...
         </div>
       ) : products.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-400">
-          No products matched your search.
+          No POS items found. Click <strong>Add POS Item</strong> above to create your first billing item.
         </div>
       ) : (
-        <div className="space-y-4">
+        <div className="space-y-3">
           {products.map((p) => {
-            const pEdit = productEdits[p.id];
+            const d = edits[p.id];
+            if (!d) return null;
             return (
-              <div key={p.id} className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3 text-xs">
-                {pEdit && (
-                  <div className="flex flex-wrap items-end justify-between gap-3 border-b border-slate-100 pb-3">
-                    <div className="flex flex-wrap items-end gap-2 flex-1">
-                      <label className="block flex-1 min-w-48">
-                        <span className="text-[10px] font-semibold text-slate-500">Product Name</span>
-                        <input
-                          value={pEdit.name}
-                          onChange={(e) =>
-                            setProductEdits((prev) => ({
-                              ...prev,
-                              [p.id]: { ...pEdit, name: e.target.value },
-                            }))
-                          }
-                          className="mt-0.5 w-full rounded-lg border border-slate-300 px-2.5 py-1.5 font-bold text-slate-900"
-                        />
-                      </label>
-                      <label className="block w-20">
-                        <span className="text-[10px] font-semibold text-slate-500">GST %</span>
-                        <input
-                          type="number"
-                          min={0}
-                          max={28}
-                          value={pEdit.gstRate}
-                          onChange={(e) =>
-                            setProductEdits((prev) => ({
-                              ...prev,
-                              [p.id]: { ...pEdit, gstRate: e.target.value },
-                            }))
-                          }
-                          className="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5"
-                        />
-                      </label>
-                      <label className="block w-28">
-                        <span className="text-[10px] font-semibold text-slate-500">HSN Code</span>
-                        <input
-                          value={pEdit.hsnCode}
-                          onChange={(e) =>
-                            setProductEdits((prev) => ({
-                              ...prev,
-                              [p.id]: { ...pEdit, hsnCode: e.target.value },
-                            }))
-                          }
-                          className="mt-0.5 w-full rounded-lg border border-slate-300 px-2 py-1.5 font-mono"
-                        />
-                      </label>
-                      <button
-                        type="button"
-                        disabled={savingId === p.id}
-                        onClick={() => saveProductHeader(p.id)}
-                        className="rounded-lg border border-slate-300 bg-slate-50 px-3 py-1.5 font-semibold hover:bg-slate-100"
-                      >
-                        {savingId === p.id ? "Saving..." : "Save Product Info"}
-                      </button>
-                    </div>
+              <div
+                key={p.id}
+                className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2.5 text-xs"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
+                      {p.sku}
+                    </span>
                     <span className="text-[11px] text-slate-500">
-                      {p.categoryName} {p.brandName ? `• ${p.brandName}` : ""}
+                      {p.categoryName}
+                      {p.size ? ` • ${p.size}` : ""}
+                      {p.colorName ? ` / ${p.colorName}` : ""}
                     </span>
                   </div>
-                )}
+                  <button
+                    type="button"
+                    disabled={savingId === p.id}
+                    onClick={() => saveItem(p.id)}
+                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                  >
+                    <Save className="size-3" />
+                    {savingId === p.id ? "Saving..." : "Save"}
+                  </button>
+                </div>
 
-                <div className="space-y-2">
-                  {p.variants.map((v) => {
-                    const d = variantEdits[v.id];
-                    if (!d) return null;
-                    return (
-                      <div
-                        key={v.id}
-                        className="grid grid-cols-2 sm:grid-cols-7 gap-2 items-center rounded-xl bg-slate-50 border border-slate-200 p-2.5"
-                      >
-                        <div className="col-span-2 sm:col-span-1">
-                          <p className="font-bold text-slate-900">
-                            {v.size || "Std"} / {v.colorName || "-"}
-                          </p>
-                          <p className="font-mono text-[10px] text-slate-500 truncate">{v.sku}</p>
-                        </div>
-                        <label className="block">
-                          <span className="text-[10px] text-slate-500">MRP (₹)</span>
-                          <input
-                            type="number"
-                            value={d.mrpRupees}
-                            onChange={(e) =>
-                              setVariantEdits((prev) => ({
-                                ...prev,
-                                [v.id]: { ...d, mrpRupees: e.target.value },
-                              }))
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-[10px] text-slate-500">Selling (₹)</span>
-                          <input
-                            type="number"
-                            value={d.priceRupees}
-                            onChange={(e) =>
-                              setVariantEdits((prev) => ({
-                                ...prev,
-                                [v.id]: { ...d, priceRupees: e.target.value },
-                              }))
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-bold"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-[10px] text-slate-500">Stock</span>
-                          <input
-                            type="number"
-                            value={d.onHand}
-                            onChange={(e) =>
-                              setVariantEdits((prev) => ({
-                                ...prev,
-                                [v.id]: { ...d, onHand: e.target.value },
-                              }))
-                            }
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-[10px] text-slate-500">Barcode</span>
-                          <input
-                            value={d.barcode}
-                            onChange={(e) =>
-                              setVariantEdits((prev) => ({
-                                ...prev,
-                                [v.id]: { ...d, barcode: e.target.value },
-                              }))
-                            }
-                            placeholder="Optional"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1 font-mono"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="text-[10px] text-slate-500">Rack</span>
-                          <input
-                            value={d.rackLocation}
-                            onChange={(e) =>
-                              setVariantEdits((prev) => ({
-                                ...prev,
-                                [v.id]: { ...d, rackLocation: e.target.value },
-                              }))
-                            }
-                            placeholder="F1-R2"
-                            className="w-full rounded-lg border border-slate-300 bg-white px-2 py-1"
-                          />
-                        </label>
-                        <div className="flex justify-end">
-                          <button
-                            type="button"
-                            disabled={savingId === v.id}
-                            onClick={() => saveVariant(v.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-                          >
-                            <Save className="size-3" />
-                            {savingId === v.id ? "..." : "Save"}
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
+                <div className="grid grid-cols-2 sm:grid-cols-8 gap-2">
+                  <label className="col-span-2 block">
+                    <span className="text-[10px] text-slate-500">Name</span>
+                    <input
+                      value={d.name}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, name: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1 font-semibold"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">MRP (₹)</span>
+                    <input
+                      type="number"
+                      value={d.mrpRupees}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, mrpRupees: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">Selling (₹)</span>
+                    <input
+                      type="number"
+                      value={d.priceRupees}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, priceRupees: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1 font-bold"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">Stock</span>
+                    <input
+                      type="number"
+                      value={d.stock}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, stock: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">GST %</span>
+                    <input
+                      type="number"
+                      value={d.gstRate}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, gstRate: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">Barcode</span>
+                    <input
+                      value={d.barcode}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, barcode: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1 font-mono"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="text-[10px] text-slate-500">Rack</span>
+                    <input
+                      value={d.rackLocation}
+                      onChange={(e) =>
+                        setEdits((prev) => ({ ...prev, [p.id]: { ...d, rackLocation: e.target.value } }))
+                      }
+                      className="w-full rounded-lg border border-slate-300 px-2 py-1"
+                    />
+                  </label>
                 </div>
               </div>
             );

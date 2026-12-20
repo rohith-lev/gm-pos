@@ -10,6 +10,7 @@ import type {
   PosSalesReport,
   PosSection,
   PosSession,
+  PosSetupData,
   PosStoreInfo,
   PosTerminal,
 } from "./types";
@@ -251,8 +252,25 @@ export function posListManagedProducts(token: string, q?: string) {
   );
 }
 
-export function posCreateProduct(token: string, input: Record<string, unknown>) {
-  return posFetch<{ id: string; slug: string; name: string }>("/api/pos/products", {
+export function posCreateProduct(
+  token: string,
+  input: {
+    name: string;
+    sku?: string;
+    barcode?: string | null;
+    categoryName?: string;
+    brandName?: string | null;
+    size?: string | null;
+    colorName?: string | null;
+    mrpPaise: number;
+    pricePaise: number;
+    gstRate?: number;
+    hsnCode?: string;
+    stock?: number;
+    rackLocation?: string | null;
+  },
+) {
+  return posFetch<{ product: PosManagedProduct }>("/api/pos/products", {
     method: "POST",
     token,
     body: input,
@@ -262,9 +280,24 @@ export function posCreateProduct(token: string, input: Record<string, unknown>) 
 export function posUpdateProduct(
   token: string,
   productId: string,
-  input: { name?: string; gstRate?: number; hsnCode?: string | null },
+  input: {
+    name?: string;
+    sku?: string;
+    barcode?: string | null;
+    categoryName?: string;
+    brandName?: string | null;
+    size?: string | null;
+    colorName?: string | null;
+    mrpPaise?: number;
+    pricePaise?: number;
+    gstRate?: number;
+    hsnCode?: string | null;
+    stock?: number;
+    rackLocation?: string | null;
+    isActive?: boolean;
+  },
 ) {
-  return posFetch<{ id: string; name: string; gstRate: number; hsnCode: string | null }>(
+  return posFetch<{ product: PosManagedProduct }>(
     `/api/pos/products/${encodeURIComponent(productId)}`,
     {
       method: "PATCH",
@@ -274,26 +307,16 @@ export function posUpdateProduct(
   );
 }
 
-export function posUpdateVariant(
-  token: string,
-  variantId: string,
-  input: {
-    pricePaise?: number;
-    mrpPaise?: number;
-    onHand?: number;
-    barcode?: string | null;
-    rackLocation?: string | null;
-    sectionId?: string | null;
-  },
-) {
-  return posFetch<{ id: string; sku: string; pricePaise: number; mrpPaise: number }>(
-    `/api/pos/variants/${encodeURIComponent(variantId)}`,
-    {
-      method: "PATCH",
-      token,
-      body: input,
-    },
-  );
+export function posGetSetup(token: string) {
+  return posFetch<PosSetupData>("/api/pos/setup", { token });
+}
+
+export function posRunSetupAction(token: string, body: Record<string, unknown>) {
+  return posFetch<Record<string, unknown>>("/api/pos/setup", {
+    method: "POST",
+    token,
+    body,
+  });
 }
 
 export function posListCustomers(token: string, q?: string) {

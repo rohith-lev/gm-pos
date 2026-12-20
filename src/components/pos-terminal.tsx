@@ -15,6 +15,7 @@ import {
   Printer,
   Receipt,
   Search,
+  Settings,
   ShoppingBag,
   Trash2,
   UserCheck,
@@ -49,9 +50,10 @@ import { PosCustomersView } from "./pos-customers-view";
 import { PosProductsView } from "./pos-products-view";
 import { PosReportsView } from "./pos-reports-view";
 import { PosSessionsView } from "./pos-sessions-view";
+import { PosSetupView } from "./pos-setup-view";
 import { ReceiptPrint } from "./receipt-print";
 
-type PosView = "billing" | "customers" | "bills" | "products" | "sessions" | "reports";
+type PosView = "billing" | "customers" | "bills" | "products" | "sessions" | "reports" | "setup";
 
 type CartLine = {
   item: PosLookupItem;
@@ -658,7 +660,7 @@ export function PosTerminal() {
     { id: "billing", label: "Billing Counter", icon: ShoppingBag, visible: true },
     { id: "customers", label: "Customers", icon: Users, visible: true },
     { id: "bills", label: "Billings & GST", icon: Receipt, visible: true },
-    { id: "products", label: "Products (Edit)", icon: Package, visible: Boolean(employee.canManageProducts) },
+    { id: "products", label: "POS Products", icon: Package, visible: Boolean(employee.canManageProducts) },
     {
       id: "sessions",
       label: "Sessions / Close",
@@ -671,6 +673,12 @@ export function PosTerminal() {
       label: "Sales Dashboard",
       icon: BarChart3,
       visible: Boolean(employee.canViewSalesReports),
+    },
+    {
+      id: "setup",
+      label: "POS Setup",
+      icon: Settings,
+      visible: employee.role === "OWNER",
     },
   ];
 
@@ -1376,6 +1384,12 @@ export function PosTerminal() {
       {activeView === "reports" && employee.canViewSalesReports && (
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosReportsView token={token} />
+        </main>
+      )}
+
+      {activeView === "setup" && employee.role === "OWNER" && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosSetupView token={token} />
         </main>
       )}
 

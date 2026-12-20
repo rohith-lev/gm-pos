@@ -53,28 +53,43 @@ export type PosCatalogMeta = {
 export type PosManagedProduct = {
   id: string;
   name: string;
-  slug: string;
-  status: string;
-  categoryId: string;
+  sku: string;
+  barcode: string | null;
   categoryName: string;
-  brandId: string | null;
   brandName: string | null;
-  hsnCode: string | null;
+  size: string | null;
+  colorName: string | null;
+  mrpPaise: number;
+  pricePaise: number;
   gstRate: number;
-  variants: Array<{
+  hsnCode: string;
+  stock: number;
+  rackLocation: string | null;
+  sectionId: string | null;
+  isActive: boolean;
+};
+
+export type PosSetupData = {
+  sections: Array<{ id: string; name: string; code: string; floor: string | null; isActive: boolean }>;
+  terminals: Array<{
     id: string;
-    sku: string;
-    barcode: string | null;
-    size: string | null;
-    colorName: string | null;
-    pricePaise: number;
-    mrpPaise: number;
-    rackLocation: string | null;
-    sectionId: string | null;
+    name: string;
+    code: string;
+    invoicePrefix: string;
+    defaultSectionId: string | null;
+    defaultSection: { name: string } | null;
     isActive: boolean;
-    onHand: number;
-    available: number;
   }>;
+  staff: Array<{
+    id: string;
+    name: string | null;
+    email: string | null;
+    phone: string | null;
+    role: "OWNER" | "MANAGER" | "STAFF";
+    isActive: boolean;
+    _count: { posBillsBilled: number };
+  }>;
+  hasOverridePin: boolean;
 };
 
 export type PosCustomerListRow = {
