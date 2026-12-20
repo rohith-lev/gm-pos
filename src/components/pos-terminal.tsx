@@ -685,7 +685,8 @@ export function PosTerminal() {
   const activeNavLabel = navItems.find((n) => n.id === activeView)?.label || "Billing Counter";
 
   return (
-    <div className="min-h-screen flex bg-slate-100 text-slate-900">
+    <>
+    <div className="min-h-screen flex bg-slate-100 text-slate-900 print:hidden">
       {/* Mobile Sidebar Backdrop */}
       {mobileNavOpen && (
         <div
@@ -1608,9 +1609,10 @@ export function PosTerminal() {
         </div>
       )}
 
-      {/* Hidden 80mm Thermal Receipt */}
-      <ReceiptPrint order={lastOrder} store={store} />
       </div>
     </div>
+    {/* Hidden 80mm Thermal Receipt */}
+    <ReceiptPrint order={lastOrder} store={store} />
+    </>
   );
 }
