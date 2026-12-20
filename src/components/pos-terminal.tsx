@@ -116,6 +116,7 @@ export function PosTerminal() {
 
   const scanInputRef = React.useRef<HTMLInputElement>(null);
   const phoneInputRef = React.useRef<HTMLInputElement>(null);
+  const nameInputRef = React.useRef<HTMLInputElement>(null);
   const discountInputRef = React.useRef<HTMLInputElement>(null);
   const idempotencyRef = React.useRef<string>(newIdempotencyKey());
 
@@ -392,10 +393,18 @@ export function PosTerminal() {
     async (payments: PosPaymentInput[]) => {
       if (!token || cart.length === 0 || submitting || pricingStatus !== "ready") return;
       const phoneDigits = customerPhone.replace(/\D/g, "");
-      if (customerPhone.trim() && phoneDigits.length < 10) {
-        const msg = "Customer mobile number must be at least 10 digits (or clear it for Walk-in).";
+      if (phoneDigits.length < 10) {
+        const msg = "Customer 10-digit mobile number is required (press F4).";
         setStatusBanner({ type: "err", text: msg });
         if (splitOpen) setSplitError(msg);
+        phoneInputRef.current?.focus();
+        return;
+      }
+      if (!customerName.trim()) {
+        const msg = "Customer name is required (press F4).";
+        setStatusBanner({ type: "err", text: msg });
+        if (splitOpen) setSplitError(msg);
+        nameInputRef.current?.focus();
         return;
       }
 
@@ -406,9 +415,8 @@ export function PosTerminal() {
       try {
         const res = await posCreateOrder(token, {
           items: cart.map((l) => ({ variantId: l.item.variantId, quantity: l.quantity })),
-          ...(phoneDigits.length >= 10
-            ? { customerPhone: customerPhone.trim(), customerName: customerName.trim() || undefined }
-            : {}),
+          customerPhone: customerPhone.trim(),
+          customerName: customerName.trim(),
           ...(activeSectionId ? { sectionId: activeSectionId } : {}),
           ...(activeTerminalId ? { terminalId: activeTerminalId } : {}),
           ...(couponCode.trim() ? { couponCode: couponCode.trim().toUpperCase() } : {}),
@@ -464,13 +472,29 @@ export function PosTerminal() {
 
   const openSplitModal = React.useCallback(() => {
     if (!canPay) return;
+    if (customerPhone.replace(/\D/g, "").length < 10) {
+      setStatusBanner({
+        type: "err",
+        text: "Customer 10-digit mobile number is required (press F4).",
+      });
+      phoneInputRef.current?.focus();
+      return;
+    }
+    if (!customerName.trim()) {
+      setStatusBanner({
+        type: "err",
+        text: "Customer name is required (press F4).",
+      });
+      nameInputRef.current?.focus();
+      return;
+    }
     setSplitCash(String((totals.totalPaise / 100).toFixed(2)));
     setSplitUpi("0");
     setSplitCard("0");
     setSplitRef("");
     setSplitError(null);
     setSplitOpen(true);
-  }, [canPay, totals.totalPaise]);
+  }, [canPay, customerName, customerPhone, totals.totalPaise]);
 
   // Global Keyboard Shortcuts (F1-F10, Ctrl+P, Escape)
   React.useEffect(() => {
@@ -1156,16 +1180,23 @@ export function PosTerminal() {
 
         {/* Right: Customer, Discounts & Payment */}
         <div className="lg:col-span-4 flex flex-col gap-3">
-          {/* Customer Lookup */}
+          {/* Customer Lookup (Mandatory) */}
           <div className="rounded-xl border border-slate-200 bg-white p-4 shadow-xs space-y-2.5">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-700 flex items-center gap-1.5">
                 <UserCheck className="size-3.5 text-amber-600" /> Customer (F4)
+                <span className="text-red-600">*</span>
               </span>
-              {foundCustomer && (
+              {foundCustomer ? (
                 <span className="text-[10px] rounded bg-emerald-100 px-1.5 py-0.5 font-semibold text-emerald-800">
                   {foundCustomer.orderCount || 0} orders
                 </span>
+              ) : (
+                (customerPhone.replace(/\D/g, "").length < 10 || !customerName.trim()) && (
+                  <span className="text-[10px] rounded bg-red-50 border border-red-200 px-1.5 py-0.5 font-semibold text-red-700">
+                    Required
+                  </span>
+                )
               )}
             </div>
             <div className="flex gap-2">
@@ -1179,7 +1210,7 @@ export function PosTerminal() {
                     void handleCustomerLookup();
                   }
                 }}
-                placeholder="10-digit Mobile (optional)"
+                placeholder="10-digit Mobile (Required)"
                 className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-amber-500 focus:outline-none"
               />
               <button
@@ -1191,14 +1222,15 @@ export function PosTerminal() {
               </button>
             </div>
             <input
+              ref={nameInputRef}
               value={customerName}
               onChange={(e) => setCustomerName(e.target.value)}
-              placeholder="Customer Name (Walk-in if blank)"
+              placeholder="Customer Name (Required)"
               className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs focus:border-amber-500 focus:outline-none"
             />
-            {customerPhone.trim().length > 0 && customerPhone.replace(/\D/g, "").length < 10 && (
+            {(customerPhone.replace(/\D/g, "").length < 10 || !customerName.trim()) && (
               <p className="text-[11px] font-medium text-amber-700">
-                Enter all 10 digits to link CRM customer (otherwise billed as Walk-in).
+                Enter 10-digit mobile and customer name (F4) before billing.
               </p>
             )}
           </div>
