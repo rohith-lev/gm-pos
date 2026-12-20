@@ -23,6 +23,8 @@ function getSerial(): SerialNavigatorLike | null {
   return (navigator as unknown as { serial?: SerialNavigatorLike }).serial ?? null;
 }
 
+const SCANNER_MODE_KEY = "gm_pos_scanner_mode";
+
 export function useBarcodeScanner({
   enabled,
   onScan,
@@ -74,7 +76,7 @@ export function useBarcodeScanner({
         if (notifyConnected) {
           onNoticeRef.current?.({
             type: "ok",
-            text: "USB Barcode Scanner connected and synced.",
+            text: "Serial Barcode Scanner connected and synced.",
           });
         }
 
@@ -101,16 +103,47 @@ export function useBarcodeScanner({
         if (hadPairedPortRef.current) {
           setStatus("disconnected");
         }
+        throw new Error("Could not open serial port.");
       }
     },
     [stopReading, triggerScan],
   );
 
-  // Auto-detect & auto-reconnect paired Web Serial barcode scanner
+  const enableHidMode = React.useCallback((silent = false) => {
+    try {
+      localStorage.setItem(SCANNER_MODE_KEY, "hid");
+    } catch {}
+    setStatus("connected");
+    if (!silent) {
+      onNoticeRef.current?.({
+        type: "ok",
+        text: "USB / Bluetooth Scanner (HID) synced and ready.",
+      });
+    }
+  }, []);
+
+  const disconnectScanner = React.useCallback(async () => {
+    try {
+      localStorage.removeItem(SCANNER_MODE_KEY);
+    } catch {}
+    await stopReading();
+    hadPairedPortRef.current = false;
+    setStatus("not_paired");
+  }, [stopReading]);
+
+  // Auto-detect & auto-reconnect paired Web Serial or saved HID/Bluetooth scanner
   React.useEffect(() => {
+    const savedHid = (() => {
+      try {
+        return localStorage.getItem(SCANNER_MODE_KEY) === "hid";
+      } catch {
+        return false;
+      }
+    })();
+
     const serial = getSerial();
     if (!serial) {
-      setStatus("unsupported");
+      setStatus(savedHid ? "connected" : "unsupported");
       return;
     }
 
@@ -123,12 +156,14 @@ export function useBarcodeScanner({
         const usbPorts = ports.filter((p) => Boolean(p.getInfo?.()?.usbVendorId));
         if (usbPorts.length > 0 && usbPorts[0]) {
           hadPairedPortRef.current = true;
-          void openAndReadPort(usbPorts[0], fromConnectEvent);
+          void openAndReadPort(usbPorts[0], fromConnectEvent).catch(() => {});
+        } else if (savedHid) {
+          setStatus("connected");
         } else {
           setStatus(hadPairedPortRef.current ? "disconnected" : "not_paired");
         }
       } catch {
-        if (!cancelled) setStatus("not_paired");
+        if (!cancelled) setStatus(savedHid ? "connected" : "not_paired");
       }
     };
 
@@ -169,15 +204,6 @@ export function useBarcodeScanner({
     }
     try {
       const port = await serial.requestPort();
-      const info = port.getInfo?.();
-      if (!info?.usbVendorId) {
-        setStatus("not_paired");
-        onNoticeRef.current?.({
-          type: "err",
-          text: "No USB barcode scanner selected (ttyS0–ttyS3 are built-in PC ports). Plug in a USB scanner (ttyUSB0 / ttyACM0) or use Keyboard-Wedge mode.",
-        });
-        return;
-      }
       await openAndReadPort(port, true);
     } catch (err) {
       const msg = err instanceof Error ? err.message : "";
@@ -185,7 +211,7 @@ export function useBarcodeScanner({
         setStatus("disconnected");
         onNoticeRef.current?.({
           type: "err",
-          text: "Scanner is not connected or could not be opened. Check USB cable / port.",
+          text: "Could not open selected serial port. If using a USB or Bluetooth scanner, choose HID / Keyboard Mode instead.",
         });
       }
     }
@@ -224,6 +250,7 @@ export function useBarcodeScanner({
           e.preventDefault();
           const scanned = buffer;
           buffer = "";
+          enableHidMode(true);
           triggerScan(scanned);
         } else {
           buffer = "";
@@ -247,11 +274,13 @@ export function useBarcodeScanner({
 
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [enabled, triggerScan]);
+  }, [enabled, enableHidMode, triggerScan]);
 
   return {
     scannerStatus: status,
     lastScannedCode,
     connectSerialScanner,
+    enableHidMode,
+    disconnectScanner,
   };
 }

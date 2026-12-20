@@ -162,6 +162,7 @@ export function PosTerminal() {
   const [pricingStatus, setPricingStatus] = React.useState<"idle" | "loading" | "ready" | "error">("idle");
   const [pricingError, setPricingError] = React.useState<string | null>(null);
   const [couponError, setCouponError] = React.useState<string | null>(null);
+  const [scannerModalOpen, setScannerModalOpen] = React.useState(false);
 
   React.useEffect(() => {
     if (!token || cart.length === 0) {
@@ -331,7 +332,7 @@ export function PosTerminal() {
     [token, addItemToCart],
   );
 
-  const { scannerStatus, connectSerialScanner } = useBarcodeScanner({
+  const { scannerStatus, connectSerialScanner, enableHidMode, disconnectScanner } = useBarcodeScanner({
     enabled: Boolean(token && activeView === "billing" && activeSession),
     onScan: (code) => {
       void lookupAndAddCode(code);
@@ -476,7 +477,8 @@ export function PosTerminal() {
     if (!token) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (splitOpen) setSplitOpen(false);
+        if (scannerModalOpen) setScannerModalOpen(false);
+        else if (splitOpen) setSplitOpen(false);
         else if (mobileNavOpen) setMobileNavOpen(false);
         else if (searchResults.length > 0) setSearchResults([]);
         return;
@@ -533,7 +535,7 @@ export function PosTerminal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [token, activeView, canPay, totals.totalPaise, lastOrder, splitOpen, mobileNavOpen, searchResults.length, scannerStatus, clearBill, openSplitModal, submitBill]);
+  }, [token, activeView, canPay, totals.totalPaise, lastOrder, scannerModalOpen, splitOpen, mobileNavOpen, searchResults.length, scannerStatus, clearBill, openSplitModal, submitBill]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -840,8 +842,8 @@ export function PosTerminal() {
 
             <button
               type="button"
-              onClick={() => void connectSerialScanner()}
-              title="Pair a USB Serial barcode scanner for disconnect alerts (Keyboard-Wedge scanning is always active)"
+              onClick={() => setScannerModalOpen(true)}
+              title="Sync USB, Bluetooth HID, or Serial barcode scanner"
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
                 scannerStatus === "connected"
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -891,7 +893,7 @@ export function PosTerminal() {
             </span>
             <button
               type="button"
-              onClick={() => void connectSerialScanner()}
+              onClick={() => setScannerModalOpen(true)}
               className="rounded-lg bg-white px-3 py-1 text-[11px] font-bold text-red-700 hover:bg-red-50"
             >
               Reconnect Scanner
@@ -927,7 +929,7 @@ export function PosTerminal() {
               statusBanner.text.toLowerCase().includes("scanner") && (
                 <button
                   type="button"
-                  onClick={() => void connectSerialScanner()}
+                  onClick={() => setScannerModalOpen(true)}
                   className="rounded-md bg-red-700 px-2.5 py-1 text-[11px] font-bold text-white hover:bg-red-800"
                 >
                   Sync Scanner
@@ -955,8 +957,8 @@ export function PosTerminal() {
             </div>
             <button
               type="button"
-              onClick={() => void connectSerialScanner()}
-              title="Pair a USB Serial barcode scanner for disconnect alerts (Keyboard-Wedge scanning is always active)"
+              onClick={() => setScannerModalOpen(true)}
+              title="Sync USB, Bluetooth HID, or Serial barcode scanner"
               className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 font-semibold ${
                 scannerStatus === "connected"
                   ? "border-emerald-300 bg-emerald-50 text-emerald-800 hover:bg-emerald-100"
@@ -1611,6 +1613,85 @@ export function PosTerminal() {
 
       </div>
     </div>
+    {/* Scanner Sync Modal (USB / Bluetooth HID + Serial) */}
+    {scannerModalOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
+        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Barcode className="size-4 text-amber-600" />
+              Sync Barcode Scanner
+            </h3>
+            <button
+              type="button"
+              onClick={() => setScannerModalOpen(false)}
+              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          <div className="p-5 space-y-3">
+            <p className="text-xs text-slate-600">
+              Choose how your barcode scanner is connected to this counter PC:
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                enableHidMode(false);
+                setScannerModalOpen(false);
+                setTimeout(() => scanInputRef.current?.focus(), 50);
+              }}
+              className="w-full text-left rounded-xl border-2 border-emerald-500 bg-emerald-50/70 p-3.5 hover:bg-emerald-50 transition-colors"
+            >
+              <div className="flex items-center justify-between">
+                <span className="text-xs font-bold text-emerald-900">
+                  USB / Bluetooth Scanner (HID Keyboard Mode)
+                </span>
+                <span className="rounded-full bg-emerald-600 px-2 py-0.5 text-[10px] font-bold text-white">
+                  Recommended
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-emerald-800">
+                For TVS desktop scanners, standard USB plug-and-play scanners, and Bluetooth HID scanners paired in OS Bluetooth settings.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                setScannerModalOpen(false);
+                void connectSerialScanner();
+              }}
+              className="w-full text-left rounded-xl border border-slate-200 bg-white p-3.5 hover:bg-slate-50 transition-colors"
+            >
+              <div className="text-xs font-bold text-slate-900">
+                Serial / COM / Bluetooth SPP Port (Web Serial)
+              </div>
+              <p className="mt-1 text-[11px] text-slate-600">
+                For scanners configured in Virtual COM / Serial Port mode (e.g. COM3, ttyUSB0, ttyACM0, or Bluetooth SPP).
+              </p>
+            </button>
+
+            {scannerStatus === "connected" && (
+              <button
+                type="button"
+                onClick={() => {
+                  void disconnectScanner();
+                  setScannerModalOpen(false);
+                  setStatusBanner({
+                    type: "err",
+                    text: "Barcode scanner unsynced. Click Sync Scanner to reconnect.",
+                  });
+                }}
+                className="w-full rounded-xl border border-red-200 bg-red-50 py-2 text-xs font-semibold text-red-700 hover:bg-red-100"
+              >
+                Unsync / Reset Scanner
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    )}
     {/* Hidden 80mm Thermal Receipt */}
     <ReceiptPrint order={lastOrder} store={store} />
     </>
