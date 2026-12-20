@@ -51,7 +51,7 @@ import { PosProductsView } from "./pos-products-view";
 import { PosReportsView } from "./pos-reports-view";
 import { PosSessionsView } from "./pos-sessions-view";
 import { PosSetupView } from "./pos-setup-view";
-import { ReceiptPrint } from "./receipt-print";
+import { ReceiptPrint, printThermalReceipt } from "./receipt-print";
 
 type PosView = "billing" | "customers" | "bills" | "products" | "sessions" | "reports" | "setup";
 
@@ -438,7 +438,7 @@ export function PosTerminal() {
         posListSessions(token)
           .then((s) => setActiveSession(s.activeSession))
           .catch(() => {});
-        setTimeout(() => window.print(), 150);
+        setTimeout(() => printThermalReceipt(), 150);
       } catch (err) {
         if (err instanceof PosApiError && err.status === 401) {
           localStorage.removeItem(STORAGE_KEY);
@@ -510,7 +510,7 @@ export function PosTerminal() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
         if (lastOrder) {
           e.preventDefault();
-          window.print();
+          printThermalReceipt();
         }
         return;
       }
@@ -900,7 +900,7 @@ export function PosTerminal() {
             {lastOrder && (
               <button
                 type="button"
-                onClick={() => window.print()}
+                onClick={() => printThermalReceipt()}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
               >
                 <Printer className="size-3.5" /> Reprint (Ctrl+P)
@@ -1389,7 +1389,7 @@ export function PosTerminal() {
             token={token}
             onPrintOrder={(ord) => {
               setLastOrder(ord);
-              setTimeout(() => window.print(), 100);
+              setTimeout(() => printThermalReceipt(), 100);
             }}
             onStoreUpdate={setStore}
           />

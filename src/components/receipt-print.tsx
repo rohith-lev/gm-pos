@@ -3,6 +3,96 @@
 import * as React from "react";
 import { formatInr, type PosOrder, type PosStoreInfo } from "@/lib/types";
 
+export function printThermalReceipt() {
+  const el = document.getElementById("pos-thermal-receipt");
+  if (!el) return;
+
+  const existing = document.getElementById("pos-print-iframe");
+  if (existing) existing.remove();
+
+  const iframe = document.createElement("iframe");
+  iframe.id = "pos-print-iframe";
+  iframe.style.position = "fixed";
+  iframe.style.right = "0";
+  iframe.style.bottom = "0";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    iframe.remove();
+    return;
+  }
+
+  doc.open();
+  doc.write(`<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8" />
+<title>Receipt</title>
+<style>
+  @page { size: 80mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0;
+    padding: 0;
+    width: 72mm;
+    height: auto;
+    background: #fff;
+    color: #000;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    font-size: 11px;
+    line-height: 1.35;
+  }
+  .receipt-root { padding: 2mm 1.5mm; width: 72mm; }
+  .text-center { text-align: center; }
+  .text-left { text-align: left; }
+  .text-right { text-align: right; }
+  .align-top { vertical-align: top; }
+  .font-bold { font-weight: 700; }
+  .font-semibold { font-weight: 600; }
+  .uppercase { text-transform: uppercase; }
+  .text-sm { font-size: 13px; }
+  .text-xs { font-size: 12px; }
+  .text-\\[11px\\] { font-size: 11px; }
+  .text-\\[10px\\] { font-size: 10px; }
+  .text-\\[9px\\] { font-size: 9px; }
+  .border-b { border-bottom: 1px solid #000; }
+  .border-t { border-top: 1px solid #000; }
+  .border-dashed { border-style: dashed; }
+  .pb-2 { padding-bottom: 6px; }
+  .mb-2 { margin-bottom: 6px; }
+  .pt-1 { padding-top: 4px; }
+  .mt-1 { margin-top: 4px; }
+  .py-1 { padding-top: 3px; padding-bottom: 3px; }
+  .pr-1 { padding-right: 4px; }
+  .flex { display: flex; }
+  .justify-between { justify-content: space-between; }
+  .w-full { width: 100%; border-collapse: collapse; }
+  .space-y-0\\.5 > * + * { margin-top: 2px; }
+  p { margin: 2px 0; }
+</style>
+</head>
+<body><div class="receipt-root">${el.innerHTML}</div></body>
+</html>`);
+  doc.close();
+
+  const win = iframe.contentWindow;
+  if (!win) {
+    iframe.remove();
+    return;
+  }
+
+  const cleanup = () => {
+    setTimeout(() => iframe.remove(), 500);
+  };
+  win.addEventListener("afterprint", cleanup, { once: true });
+  win.focus();
+  win.print();
+}
+
 export function ReceiptPrint({
   order,
   store,
