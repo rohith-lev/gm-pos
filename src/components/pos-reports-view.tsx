@@ -1,14 +1,27 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDownLeft, ArrowUpRight, BarChart3 } from "lucide-react";
-import { posGetReports } from "@/lib/pos-api";
+import * as XLSX from "xlsx";
+import {
+  ArrowDownLeft,
+  ArrowUpRight,
+  BarChart3,
+  CheckCircle2,
+  Download,
+  Wallet,
+} from "lucide-react";
+import { posAcknowledgeSession, posGetReports } from "@/lib/pos-api";
 import { formatInr, type PosSalesReport } from "@/lib/types";
+
+function rupees(paise: number): number {
+  return Number((paise / 100).toFixed(2));
+}
 
 export function PosReportsView({ token }: { token: string }) {
   const [range, setRange] = React.useState<"today" | "7d" | "30d" | "all">("today");
   const [report, setReport] = React.useState<PosSalesReport | null>(null);
   const [loading, setLoading] = React.useState(false);
+  const [ackingId, setAckingId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const load = React.useCallback(
@@ -32,32 +45,172 @@ export function PosReportsView({ token }: { token: string }) {
     void load("today");
   }, [load]);
 
+  async function handleAcknowledge(sessionId: string) {
+    setAckingId(sessionId);
+    setError(null);
+    try {
+      await posAcknowledgeSession(token, sessionId);
+      await load(range);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to acknowledge EOD session.");
+    } finally {
+      setAckingId(null);
+    }
+  }
+
+  function handleExportExcel() {
+    if (!report) return;
+    const wb = XLSX.utils.book_new();
+
+    // Sheet 1: Auditor GST Summary (Sale-based, not HSN)
+    const summaryRows = [
+      { Metric: "Report Period", Value: report.summary.range.toUpperCase() },
+      { Metric: "Generated At", Value: new Date().toLocaleString("en-IN") },
+      { Metric: "Active Paid Bills", Value: report.summary.totalOrders },
+      { Metric: "Returned Bills", Value: report.summary.returnedOrdersCount },
+      { Metric: "Gross Sales (INR)", Value: rupees(report.summary.totalRevenuePaise) },
+      { Metric: "Returns / Refunds Out (INR)", Value: rupees(report.summary.refundsOutPaise) },
+      { Metric: "Net Collection (INR)", Value: rupees(report.summary.netCollectionPaise) },
+      { Metric: "Gross GST on Sales (INR)", Value: rupees(report.summary.grossTaxPaise) },
+      { Metric: "GST Reversed on Returns (INR)", Value: rupees(report.summary.returnedTaxPaise) },
+      { Metric: "Net GST Payable (INR)", Value: rupees(report.summary.totalTaxPaise) },
+      { Metric: "Net CGST Payable (INR)", Value: rupees(report.summary.cgstPaise) },
+      { Metric: "Net SGST Payable (INR)", Value: rupees(report.summary.sgstPaise) },
+      { Metric: "Cash Tendered by Customers (INR)", Value: rupees(report.summary.cashTender.cashTenderedPaise) },
+      { Metric: "Cash Change Returned (INR)", Value: rupees(report.summary.cashTender.cashChangeGivenPaise) },
+      { Metric: "Net Cash Sales (INR)", Value: rupees(report.summary.cashTender.cashSalesPaise) },
+      { Metric: "Cash Refunds Out (INR)", Value: rupees(report.summary.cashTender.cashRefundsOutPaise) },
+      { Metric: "Net Cash In Hand (INR)", Value: rupees(report.summary.cashTender.netCashInHandPaise) },
+      { Metric: "UPI Collection (INR)", Value: rupees(report.summary.payments.UPI) },
+      { Metric: "Card Collection (INR)", Value: rupees(report.summary.payments.CARD) },
+    ];
+    const wsSummary = XLSX.utils.json_to_sheet(summaryRows);
+    XLSX.utils.book_append_sheet(wb, wsSummary, "GST Summary");
+
+    // Sheet 2: Sale-based GST Rate Slabs
+    const slabRows = report.gstSlabs.map((s) => ({
+      "GST Rate (%)": `${s.gstRate}%`,
+      "Gross Taxable Sale (INR)": rupees(s.grossTaxablePaise),
+      "Returns Taxable Reversed (INR)": rupees(s.returnedTaxablePaise),
+      "Net Taxable Sale (INR)": rupees(s.netTaxablePaise),
+      "CGST (INR)": rupees(s.cgstPaise),
+      "SGST (INR)": rupees(s.sgstPaise),
+      "Net GST Payable (INR)": rupees(s.netTaxPaise),
+    }));
+    const wsSlabs = XLSX.utils.json_to_sheet(slabRows);
+    XLSX.utils.book_append_sheet(wb, wsSlabs, "Sale GST Slabs");
+
+    // Sheet 3: Bill-wise Sales Register
+    const salesRows = report.salesRegister.map((b) => ({
+      "Bill Number": b.billNumber,
+      "Date & Time": new Date(b.createdAt).toLocaleString("en-IN"),
+      Status: b.status,
+      Counter: b.counterName,
+      Section: b.sectionName,
+      "Billed By": b.billedByName,
+      "Customer Name": b.customerName,
+      "Customer Mobile": b.customerPhone,
+      "Taxable Value (INR)": rupees(b.taxablePaise),
+      "CGST (INR)": rupees(b.cgstPaise),
+      "SGST (INR)": rupees(b.sgstPaise),
+      "Total GST (INR)": rupees(b.taxPaise),
+      "Discount (INR)": rupees(b.discountPaise),
+      "Bill Total (INR)": rupees(b.totalPaise),
+      "Payment Mode": b.paymentMethods,
+      "Cash Tendered (INR)": rupees(b.cashTenderedPaise),
+      "Change Returned (INR)": rupees(b.cashChangePaise),
+    }));
+    const wsSales = XLSX.utils.json_to_sheet(salesRows);
+    XLSX.utils.book_append_sheet(wb, wsSales, "Sales Register");
+
+    // Sheet 4: Returns & Credit Notes
+    const returnRows = report.returnsRegister.map((r) => ({
+      "Return ID": r.id,
+      "Original Bill #": r.billNumber,
+      "Return Date": new Date(r.createdAt).toLocaleString("en-IN"),
+      Customer: r.customerName,
+      Mobile: r.customerPhone,
+      "Refund Mode": r.refundMethod,
+      "Refund Amount (INR)": rupees(r.refundPaise),
+      "Taxable Reversed (INR)": rupees(r.taxableReversedPaise),
+      "CGST Reversed (INR)": rupees(r.cgstReversedPaise),
+      "SGST Reversed (INR)": rupees(r.sgstReversedPaise),
+      "Total GST Reversed (INR)": rupees(r.taxReversedPaise),
+      Reason: r.reason,
+      "Processed By": r.processedByName,
+    }));
+    const wsReturns = XLSX.utils.json_to_sheet(returnRows);
+    XLSX.utils.book_append_sheet(wb, wsReturns, "Returns Credit Notes");
+
+    // Sheet 5: Counter Sessions EOD
+    const sessionRows = report.sessions.map((s) => ({
+      Staff: s.employeeName || "Staff",
+      Counter: `${s.terminalName} (${s.terminalCode})`,
+      Section: s.sectionName || "-",
+      Status: s.status,
+      "Opened At": new Date(s.openedAt).toLocaleString("en-IN"),
+      "Closed At": s.closedAt ? new Date(s.closedAt).toLocaleString("en-IN") : "-",
+      "Bills Count": s.totalBillsCount,
+      "Units Sold": s.totalUnitsSold,
+      "Returns Count": s.returnedBillsCount,
+      "Opening Float (INR)": rupees(s.openingCashPaise),
+      "Cash Sales (INR)": rupees(s.cashSalesPaise),
+      "Cash Refunds (INR)": rupees(s.cashRefundsPaise),
+      "Expected Cash (INR)": rupees(s.expectedCashPaise),
+      "Closing Counted Cash (INR)":
+        s.closingCashPaise !== null ? rupees(s.closingCashPaise) : "-",
+      "Variance (INR)":
+        s.cashVariancePaise !== null ? rupees(s.cashVariancePaise) : "-",
+      "Admin EOD Acknowledged": s.acknowledgedAt
+        ? `${s.acknowledgedByName || "Owner"} (${new Date(s.acknowledgedAt).toLocaleString("en-IN")})`
+        : "Pending",
+    }));
+    const wsSessions = XLSX.utils.json_to_sheet(sessionRows);
+    XLSX.utils.book_append_sheet(wb, wsSessions, "Counter Sessions EOD");
+
+    const dateTag = new Date().toISOString().slice(0, 10);
+    XLSX.writeFile(wb, `GM-Garments-GST-Auditor-Report-${range}-${dateTag}.xlsx`);
+  }
+
   return (
     <div className="space-y-5 text-xs">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
           <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
             <BarChart3 className="size-5 text-amber-600" />
-            Owner Control Dashboard &amp; Reports
+            Owner Control Dashboard &amp; GST Reports
           </h1>
           <p className="text-xs text-slate-500">
-            Track Payments In, Refunds/Returns Out, Net Collection, GST Liability, Staff Billing &amp; Counter Sessions.
+            Track Cash Tender, Sale-Based GST Liability, Counter Sessions EOD Acknowledgement &amp; Auditor Excel Export.
           </p>
         </div>
 
-        <div className="flex rounded-xl border border-slate-200 bg-white p-1">
-          {(["today", "7d", "30d", "all"] as const).map((r) => (
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex rounded-xl border border-slate-200 bg-white p-1">
+            {(["today", "7d", "30d", "all"] as const).map((r) => (
+              <button
+                key={r}
+                type="button"
+                onClick={() => void load(r)}
+                className={`px-3 py-1.5 rounded-lg font-bold uppercase ${
+                  range === r ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"
+                }`}
+              >
+                {r}
+              </button>
+            ))}
+          </div>
+
+          {report && (
             <button
-              key={r}
               type="button"
-              onClick={() => void load(r)}
-              className={`px-3 py-1.5 rounded-lg font-bold uppercase ${
-                range === r ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-50"
-              }`}
+              onClick={handleExportExcel}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-500 shadow-xs"
             >
-              {r}
+              <Download className="size-3.5" />
+              Export GST Excel (.xlsx)
             </button>
-          ))}
+          )}
         </div>
       </div>
 
@@ -76,7 +229,7 @@ export function PosReportsView({ token }: { token: string }) {
           <div className="grid grid-cols-2 lg:grid-cols-5 gap-3">
             <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs">
               <p className="text-emerald-700 font-semibold flex items-center gap-1">
-                <ArrowDownLeft className="size-3.5" /> Payments In
+                <ArrowDownLeft className="size-3.5" /> Gross Sales In
               </p>
               <p className="text-xl font-black text-slate-900 mt-1">
                 {formatInr(report.summary.totalRevenuePaise)}
@@ -105,17 +258,20 @@ export function PosReportsView({ token }: { token: string }) {
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <p className="text-slate-500 font-semibold">POS vs Website</p>
-              <p className="text-sm font-black text-slate-900 mt-1">
-                POS: {formatInr(report.summary.pos.revenuePaise)} ({report.summary.pos.orders})
+              <p className="text-slate-500 font-semibold">Payment Split</p>
+              <p className="text-xs font-bold text-emerald-700 mt-1">
+                Cash: {formatInr(report.summary.payments.CASH)}
               </p>
-              <p className="text-xs font-semibold text-indigo-700 mt-0.5">
-                Web: {formatInr(report.summary.web.revenuePaise)} ({report.summary.web.orders})
+              <p className="text-xs font-bold text-indigo-700">
+                UPI: {formatInr(report.summary.payments.UPI)}
+              </p>
+              <p className="text-xs font-bold text-slate-700">
+                Card: {formatInr(report.summary.payments.CARD)}
               </p>
             </div>
 
             <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-              <p className="text-slate-500 font-semibold">GST Collected</p>
+              <p className="text-slate-500 font-semibold">Net GST on Sales</p>
               <p className="text-xl font-black text-slate-900 mt-1">
                 {formatInr(report.summary.totalTaxPaise)}
               </p>
@@ -125,31 +281,98 @@ export function PosReportsView({ token }: { token: string }) {
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs">
-            <div>
-              <p className="text-[11px] text-slate-500">Cash In</p>
-              <p className="text-base font-black text-emerald-700">
-                {formatInr(report.summary.payments.CASH)}
-              </p>
+          {/* Cash Tender & Drawer Tracking */}
+          <div className="rounded-2xl border border-emerald-200 bg-white p-4 shadow-xs space-y-2">
+            <h3 className="font-bold text-slate-800 flex items-center gap-1.5">
+              <Wallet className="size-4 text-emerald-600" />
+              Cash Tender Tracking
+            </h3>
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
+              <div>
+                <p className="text-[11px] text-slate-500">Cash Tendered</p>
+                <p className="text-base font-black text-slate-900">
+                  {formatInr(report.summary.cashTender.cashTenderedPaise)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Change Returned</p>
+                <p className="text-base font-black text-amber-700">
+                  {formatInr(report.summary.cashTender.cashChangeGivenPaise)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Net Cash Sales</p>
+                <p className="text-base font-black text-emerald-700">
+                  {formatInr(report.summary.cashTender.cashSalesPaise)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Cash Refunds Out</p>
+                <p className="text-base font-black text-red-700">
+                  {formatInr(report.summary.cashTender.cashRefundsOutPaise)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] text-slate-500">Net Cash In Hand</p>
+                <p className="text-base font-black text-slate-900">
+                  {formatInr(report.summary.cashTender.netCashInHandPaise)}
+                </p>
+              </div>
             </div>
-            <div>
-              <p className="text-[11px] text-slate-500">UPI In</p>
-              <p className="text-base font-black text-indigo-700">
-                {formatInr(report.summary.payments.UPI)}
-              </p>
+          </div>
+
+          {/* Sale-Based GST Breakdown (Not HSN) */}
+          <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
+            <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 flex items-center justify-between">
+              <span className="font-bold text-slate-800">
+                GST Summary by Sale Rate Slab (Sale-Based, Net of Returns)
+              </span>
+              <span className="text-[11px] text-slate-500">
+                Gross GST {formatInr(report.summary.grossTaxPaise)} − Returns{" "}
+                {formatInr(report.summary.returnedTaxPaise)} ={" "}
+                <strong className="text-slate-900">{formatInr(report.summary.totalTaxPaise)}</strong>
+              </span>
             </div>
-            <div>
-              <p className="text-[11px] text-slate-500">Card In</p>
-              <p className="text-base font-black text-slate-900">
-                {formatInr(report.summary.payments.CARD)}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] text-slate-500">Razorpay (Web) In</p>
-              <p className="text-base font-black text-amber-700">
-                {formatInr(report.summary.payments.RAZORPAY)}
-              </p>
-            </div>
+            {report.gstSlabs.length === 0 ? (
+              <p className="text-slate-400 py-6 text-center">No taxable sales in this range.</p>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full text-left text-xs">
+                  <thead className="border-b border-slate-200 text-[11px] uppercase text-slate-500 bg-slate-50/50">
+                    <tr>
+                      <th className="py-2.5 px-4">GST Slab</th>
+                      <th className="py-2.5 px-3 text-right">Gross Taxable</th>
+                      <th className="py-2.5 px-3 text-right">Returns Reversed</th>
+                      <th className="py-2.5 px-3 text-right">Net Taxable Sale</th>
+                      <th className="py-2.5 px-3 text-right">CGST</th>
+                      <th className="py-2.5 px-3 text-right">SGST</th>
+                      <th className="py-2.5 px-4 text-right">Net GST Payable</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-100">
+                    {report.gstSlabs.map((slab) => (
+                      <tr key={slab.gstRate}>
+                        <td className="py-2.5 px-4 font-bold text-slate-900">{slab.gstRate}% GST</td>
+                        <td className="py-2.5 px-3 text-right">{formatInr(slab.grossTaxablePaise)}</td>
+                        <td className="py-2.5 px-3 text-right text-red-700">
+                          {slab.returnedTaxablePaise > 0
+                            ? `-${formatInr(slab.returnedTaxablePaise)}`
+                            : "₹0.00"}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-semibold">
+                          {formatInr(slab.netTaxablePaise)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right">{formatInr(slab.cgstPaise)}</td>
+                        <td className="py-2.5 px-3 text-right">{formatInr(slab.sgstPaise)}</td>
+                        <td className="py-2.5 px-4 text-right font-black text-slate-900">
+                          {formatInr(slab.netTaxPaise)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
           </div>
 
           <div className="grid lg:grid-cols-2 gap-4">
@@ -192,7 +415,7 @@ export function PosReportsView({ token }: { token: string }) {
 
           <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
             <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-slate-800">
-              Staff Billing &amp; Counter Session Closing Details
+              Staff Billing, Cash Counter &amp; EOD Closing Acknowledgement
             </div>
             {report.sessions.length === 0 ? (
               <p className="text-slate-400 py-8 text-center">No POS sessions recorded yet.</p>
@@ -203,10 +426,12 @@ export function PosReportsView({ token }: { token: string }) {
                     <tr>
                       <th className="py-2.5 px-4">Staff / Counter</th>
                       <th className="py-2.5 px-3">Opened / Closed</th>
-                      <th className="py-2.5 px-3">Bill Range</th>
-                      <th className="py-2.5 px-3 text-center">Bills / Units / Ret</th>
-                      <th className="py-2.5 px-3">Notes</th>
-                      <th className="py-2.5 px-4 text-right">Status</th>
+                      <th className="py-2.5 px-3 text-right">Opening</th>
+                      <th className="py-2.5 px-3 text-right">Expected</th>
+                      <th className="py-2.5 px-3 text-right">Closing</th>
+                      <th className="py-2.5 px-3 text-right">Variance</th>
+                      <th className="py-2.5 px-3 text-center">Bills / Ret</th>
+                      <th className="py-2.5 px-4 text-right">EOD Ack</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -218,6 +443,9 @@ export function PosReportsView({ token }: { token: string }) {
                             {s.terminalName} ({s.terminalCode})
                             {s.sectionName ? ` • ${s.sectionName}` : ""}
                           </p>
+                          <p className="text-[10px] font-mono text-slate-400">
+                            {s.firstBillNumber || "—"} → {s.lastBillNumber || "—"}
+                          </p>
                         </td>
                         <td className="py-2.5 px-3 text-slate-600">
                           <p>{new Date(s.openedAt).toLocaleString("en-IN")}</p>
@@ -227,26 +455,54 @@ export function PosReportsView({ token }: { token: string }) {
                             </p>
                           )}
                         </td>
-                        <td className="py-2.5 px-3 font-mono text-[11px] text-slate-600">
-                          {s.firstBillNumber || "—"} → {s.lastBillNumber || "—"}
+                        <td className="py-2.5 px-3 text-right">{formatInr(s.openingCashPaise)}</td>
+                        <td className="py-2.5 px-3 text-right font-semibold">
+                          {formatInr(s.expectedCashPaise)}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-semibold">
+                          {s.closingCashPaise !== null ? formatInr(s.closingCashPaise) : "—"}
+                        </td>
+                        <td className="py-2.5 px-3 text-right font-bold">
+                          {s.cashVariancePaise !== null ? (
+                            <span
+                              className={
+                                s.cashVariancePaise === 0
+                                  ? "text-emerald-700"
+                                  : s.cashVariancePaise > 0
+                                    ? "text-indigo-700"
+                                    : "text-red-700"
+                              }
+                            >
+                              {s.cashVariancePaise >= 0 ? "+" : "-"}
+                              {formatInr(Math.abs(s.cashVariancePaise))}
+                            </span>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="py-2.5 px-3 text-center">
-                          <strong>{s.totalBillsCount}</strong> bills • {s.totalUnitsSold} units •{" "}
-                          {s.returnedBillsCount} ret
-                        </td>
-                        <td className="py-2.5 px-3 text-[11px] text-slate-500 max-w-44 truncate">
-                          {s.closingNote || s.openingNote || "—"}
+                          <strong>{s.totalBillsCount}</strong> / {s.returnedBillsCount}
                         </td>
                         <td className="py-2.5 px-4 text-right">
-                          <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                              s.status === "OPEN"
-                                ? "bg-emerald-100 text-emerald-800"
-                                : "bg-slate-100 text-slate-600"
-                            }`}
-                          >
-                            {s.status}
-                          </span>
+                          {s.status === "OPEN" ? (
+                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              OPEN
+                            </span>
+                          ) : s.acknowledgedAt ? (
+                            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[10px] font-bold text-emerald-800">
+                              <CheckCircle2 className="size-3" />
+                              Ack by {s.acknowledgedByName || "Owner"}
+                            </span>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={ackingId === s.id}
+                              onClick={() => void handleAcknowledge(s.id)}
+                              className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                            >
+                              {ackingId === s.id ? "Saving..." : "Acknowledge EOD"}
+                            </button>
+                          )}
                         </td>
                       </tr>
                     ))}

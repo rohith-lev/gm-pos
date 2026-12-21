@@ -210,10 +210,26 @@ export function ReceiptPrint({
 
       <div className="space-y-0.5 text-[10px] border-b border-dashed border-black pb-2 mb-2">
         <p className="font-semibold">Payments:</p>
-        {order.payments.map((p) => (
-          <div key={p.id} className="flex justify-between">
-            <span>{p.method || p.provider}</span>
-            <span>{formatInr(p.amountPaise)}</span>
+        {order.payments.map((p, idx) => (
+          <div key={p.id || idx} className="space-y-0.5">
+            <div className="flex justify-between">
+              <span>{p.method || p.provider}</span>
+              <span>{formatInr(p.amountPaise)}</span>
+            </div>
+            {(p.method === "CASH" || p.provider === "CASH") &&
+              typeof p.tenderedPaise === "number" &&
+              p.tenderedPaise > p.amountPaise && (
+                <>
+                  <div className="flex justify-between text-[9px]">
+                    <span>Cash Tendered</span>
+                    <span>{formatInr(p.tenderedPaise)}</span>
+                  </div>
+                  <div className="flex justify-between text-[9px]">
+                    <span>Change Returned</span>
+                    <span>{formatInr(p.changePaise ?? p.tenderedPaise - p.amountPaise)}</span>
+                  </div>
+                </>
+              )}
           </div>
         ))}
       </div>

@@ -195,6 +195,7 @@ export function posReturnOrder(
   orderId: string,
   input: {
     items: Array<{ orderItemId: string; quantity: number }>;
+    refundMethod?: "CASH" | "UPI" | "CARD";
     reason: string;
     note?: string;
   },
@@ -219,7 +220,7 @@ export function posListSessions(token: string) {
 
 export function posOpenSession(
   token: string,
-  input: { terminalId: string; sectionId?: string; openingNote?: string },
+  input: { terminalId: string; sectionId?: string; openingCashPaise?: number; openingNote?: string },
 ) {
   return posFetch<{ session: PosSession; alreadyOpen: boolean }>("/api/pos/sessions/open", {
     method: "POST",
@@ -228,13 +229,28 @@ export function posOpenSession(
   });
 }
 
-export function posCloseSession(token: string, sessionId: string, closingNote?: string) {
+export function posCloseSession(
+  token: string,
+  sessionId: string,
+  input?: { closingCashPaise?: number; closingNote?: string },
+) {
   return posFetch<{ session: PosSession }>(
     `/api/pos/sessions/${encodeURIComponent(sessionId)}/close`,
     {
       method: "POST",
       token,
-      body: closingNote ? { closingNote } : {},
+      body: input || {},
+    },
+  );
+}
+
+export function posAcknowledgeSession(token: string, sessionId: string) {
+  return posFetch<{ session: PosSession }>(
+    `/api/pos/sessions/${encodeURIComponent(sessionId)}/acknowledge`,
+    {
+      method: "POST",
+      token,
+      body: {},
     },
   );
 }

@@ -14,6 +14,7 @@ import {
   Plus,
   Printer,
   Receipt,
+  RotateCcw,
   Search,
   Settings,
   ShoppingBag,
@@ -49,11 +50,20 @@ import { PosBillsView } from "./pos-bills-view";
 import { PosCustomersView } from "./pos-customers-view";
 import { PosProductsView } from "./pos-products-view";
 import { PosReportsView } from "./pos-reports-view";
+import { PosReturnsView } from "./pos-returns-view";
 import { PosSessionsView } from "./pos-sessions-view";
 import { PosSetupView } from "./pos-setup-view";
 import { ReceiptPrint, printThermalReceipt } from "./receipt-print";
 
-type PosView = "billing" | "customers" | "bills" | "products" | "sessions" | "reports" | "setup";
+type PosView =
+  | "billing"
+  | "customers"
+  | "bills"
+  | "returns"
+  | "products"
+  | "sessions"
+  | "reports"
+  | "setup";
 
 type CartLine = {
   item: PosLookupItem;
@@ -164,6 +174,10 @@ export function PosTerminal() {
   const [pricingError, setPricingError] = React.useState<string | null>(null);
   const [couponError, setCouponError] = React.useState<string | null>(null);
   const [scannerModalOpen, setScannerModalOpen] = React.useState(false);
+  const [cashModalOpen, setCashModalOpen] = React.useState(false);
+  const [cashTenderedInput, setCashTenderedInput] = React.useState("");
+  const [returnLookupBillNumber, setReturnLookupBillNumber] = React.useState<string | null>(null);
+  const cashTenderInputRef = React.useRef<HTMLInputElement>(null);
 
   React.useEffect(() => {
     if (!token || cart.length === 0) {
@@ -496,12 +510,39 @@ export function PosTerminal() {
     setSplitOpen(true);
   }, [canPay, customerName, customerPhone, totals.totalPaise]);
 
+  const openCashModal = React.useCallback(() => {
+    if (!canPay) return;
+    if (customerPhone.replace(/\D/g, "").length < 10) {
+      setStatusBanner({
+        type: "err",
+        text: "Customer 10-digit mobile number is required (press F4).",
+      });
+      phoneInputRef.current?.focus();
+      return;
+    }
+    if (!customerName.trim()) {
+      setStatusBanner({
+        type: "err",
+        text: "Customer name is required (press F4).",
+      });
+      nameInputRef.current?.focus();
+      return;
+    }
+    setCashTenderedInput((totals.totalPaise / 100).toFixed(2));
+    setCashModalOpen(true);
+    setTimeout(() => {
+      cashTenderInputRef.current?.focus();
+      cashTenderInputRef.current?.select();
+    }, 40);
+  }, [canPay, customerName, customerPhone, totals.totalPaise]);
+
   // Global Keyboard Shortcuts (F1-F10, Ctrl+P, Escape)
   React.useEffect(() => {
     if (!token) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
-        if (scannerModalOpen) setScannerModalOpen(false);
+        if (cashModalOpen) setCashModalOpen(false);
+        else if (scannerModalOpen) setScannerModalOpen(false);
         else if (splitOpen) setSplitOpen(false);
         else if (mobileNavOpen) setMobileNavOpen(false);
         else if (searchResults.length > 0) setSearchResults([]);
@@ -547,9 +588,7 @@ export function PosTerminal() {
         openSplitModal();
       } else if (e.key === "F9") {
         e.preventDefault();
-        if (canPay) {
-          void submitBill([{ method: "CASH", amountPaise: totals.totalPaise }]);
-        }
+        openCashModal();
       } else if (e.key === "F10") {
         e.preventDefault();
         if (canPay) {
@@ -559,7 +598,7 @@ export function PosTerminal() {
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [token, activeView, canPay, totals.totalPaise, lastOrder, scannerModalOpen, splitOpen, mobileNavOpen, searchResults.length, scannerStatus, clearBill, openSplitModal, submitBill]);
+  }, [token, activeView, canPay, totals.totalPaise, lastOrder, cashModalOpen, scannerModalOpen, splitOpen, mobileNavOpen, searchResults.length, scannerStatus, clearBill, openCashModal, openSplitModal, submitBill]);
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -686,6 +725,7 @@ export function PosTerminal() {
     { id: "billing", label: "Billing Counter", icon: ShoppingBag, visible: true },
     { id: "customers", label: "Customers", icon: Users, visible: true },
     { id: "bills", label: "Billings & GST", icon: Receipt, visible: true },
+    { id: "returns", label: "Product Returns", icon: RotateCcw, visible: true },
     { id: "products", label: "POS Products", icon: Package, visible: Boolean(employee.canManageProducts) },
     {
       id: "sessions",
@@ -1323,7 +1363,7 @@ export function PosTerminal() {
               <button
                 type="button"
                 disabled={!canPay}
-                onClick={() => submitBill([{ method: "CASH", amountPaise: totals.totalPaise }])}
+                onClick={openCashModal}
                 className="rounded-xl bg-emerald-600 py-3 px-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
               >
                 Cash (F9)
@@ -1396,6 +1436,22 @@ export function PosTerminal() {
         </main>
       )}
 
+      {activeView === "returns" && (
+        <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
+          <PosReturnsView
+            token={token}
+            initialBillNumber={returnLookupBillNumber}
+            onClearInitialBill={() => setReturnLookupBillNumber(null)}
+            onAuthError={() => {
+              localStorage.removeItem(STORAGE_KEY);
+              setToken(null);
+              setEmployee(null);
+            }}
+            onStatusBanner={setStatusBanner}
+          />
+        </main>
+      )}
+
       {activeView === "products" && employee.canManageProducts && (
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosProductsView token={token} />
@@ -1406,6 +1462,7 @@ export function PosTerminal() {
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosSessionsView
             token={token}
+            isOwner={employee.role === "OWNER"}
             activeSession={activeSession}
             onSessionChange={setActiveSession}
             terminals={terminals}
@@ -1615,7 +1672,14 @@ export function PosTerminal() {
                   onClick={() => {
                     const tenders: PosPaymentInput[] = [];
                     const recordedCash = Math.max(0, c - cashChange);
-                    if (recordedCash > 0) tenders.push({ method: "CASH", amountPaise: recordedCash });
+                    if (recordedCash > 0) {
+                      tenders.push({
+                        method: "CASH",
+                        amountPaise: recordedCash,
+                        tenderedPaise: c,
+                        changePaise: cashChange,
+                      });
+                    }
                     if (u > 0) {
                       tenders.push({
                         method: "UPI",
@@ -1645,6 +1709,113 @@ export function PosTerminal() {
 
       </div>
     </div>
+    {/* Cash Tender Modal (F9) */}
+    {cashModalOpen && (
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">
+        <div className="w-full max-w-md rounded-2xl bg-white shadow-2xl border border-slate-200 overflow-hidden">
+          <div className="px-5 py-3 border-b border-slate-200 flex items-center justify-between">
+            <h3 className="text-sm font-bold text-slate-900">Cash Tender (F9)</h3>
+            <button
+              type="button"
+              onClick={() => setCashModalOpen(false)}
+              className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+            >
+              <X className="size-4" />
+            </button>
+          </div>
+          {(() => {
+            const tenderedPaise = Math.max(0, Math.round((Number(cashTenderedInput) || 0) * 100));
+            const changePaise = Math.max(0, tenderedPaise - totals.totalPaise);
+            const isShort = tenderedPaise < totals.totalPaise;
+            return (
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  if (isShort || submitting) return;
+                  setCashModalOpen(false);
+                  void submitBill([
+                    {
+                      method: "CASH",
+                      amountPaise: totals.totalPaise,
+                      tenderedPaise,
+                      changePaise,
+                    },
+                  ]);
+                }}
+                className="p-5 space-y-4 text-xs"
+              >
+                <div className="rounded-xl bg-slate-900 text-white p-3.5 flex items-center justify-between">
+                  <span className="text-slate-300 font-semibold">NET PAYABLE</span>
+                  <span className="text-lg font-black text-amber-300">
+                    {formatInr(totals.totalPaise)}
+                  </span>
+                </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 mb-1">
+                    Cash Tendered by Customer (₹)
+                  </label>
+                  <input
+                    ref={cashTenderInputRef}
+                    type="number"
+                    min={0}
+                    step="0.01"
+                    value={cashTenderedInput}
+                    onChange={(e) => setCashTenderedInput(e.target.value)}
+                    className="w-full rounded-xl border border-slate-300 px-3 py-2.5 text-base font-black text-slate-900 focus:border-emerald-500 focus:outline-none"
+                  />
+                </div>
+
+                <div className="flex flex-wrap gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setCashTenderedInput((totals.totalPaise / 100).toFixed(2))}
+                    className="rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    Exact
+                  </button>
+                  {[100, 200, 500, 1000, 2000].map((rupeesNote) => (
+                    <button
+                      key={rupeesNote}
+                      type="button"
+                      onClick={() => setCashTenderedInput(String(rupeesNote))}
+                      className="rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-[11px] font-semibold hover:bg-slate-50"
+                    >
+                      ₹{rupeesNote}
+                    </button>
+                  ))}
+                </div>
+
+                <div
+                  className={`rounded-xl border p-3 flex items-center justify-between ${
+                    isShort
+                      ? "border-red-200 bg-red-50 text-red-700"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-900"
+                  }`}
+                >
+                  <span className="font-bold">
+                    {isShort ? "Short by" : "Change to Return"}
+                  </span>
+                  <span className="text-base font-black">
+                    {isShort
+                      ? formatInr(totals.totalPaise - tenderedPaise)
+                      : formatInr(changePaise)}
+                  </span>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={isShort || submitting}
+                  className="w-full rounded-xl bg-emerald-600 py-2.5 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
+                >
+                  {submitting ? "Completing Bill..." : "Complete Cash Bill & Print"}
+                </button>
+              </form>
+            );
+          })()}
+        </div>
+      </div>
+    )}
     {/* Scanner Sync Modal (USB / Bluetooth HID + Serial) */}
     {scannerModalOpen && (
       <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 print:hidden">

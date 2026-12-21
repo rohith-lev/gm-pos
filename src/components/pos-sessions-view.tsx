@@ -1,12 +1,18 @@
 "use client";
 
 import * as React from "react";
-import { Clock, Lock, Play } from "lucide-react";
-import { posCloseSession, posListSessions, posOpenSession } from "@/lib/pos-api";
-import type { PosSection, PosSession, PosTerminal } from "@/lib/types";
+import { CheckCircle2, Clock, Lock, Play, Wallet } from "lucide-react";
+import {
+  posAcknowledgeSession,
+  posCloseSession,
+  posListSessions,
+  posOpenSession,
+} from "@/lib/pos-api";
+import { formatInr, type PosSection, type PosSession, type PosTerminal } from "@/lib/types";
 
 export function PosSessionsView({
   token,
+  isOwner = false,
   activeSession,
   onSessionChange,
   terminals,
@@ -15,6 +21,7 @@ export function PosSessionsView({
   activeSectionId,
 }: {
   token: string;
+  isOwner?: boolean;
   activeSession: PosSession | null;
   onSessionChange: (session: PosSession | null) => void;
   terminals: PosTerminal[];
@@ -25,6 +32,9 @@ export function PosSessionsView({
   const [sessions, setSessions] = React.useState<PosSession[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
+  const [ackingId, setAckingId] = React.useState<string | null>(null);
+  const [openingCashRupees, setOpeningCashRupees] = React.useState("0");
+  const [closingCashRupees, setClosingCashRupees] = React.useState("");
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [lastClosed, setLastClosed] = React.useState<PosSession | null>(null);
@@ -36,6 +46,9 @@ export function PosSessionsView({
       const res = await posListSessions(token);
       onSessionChange(res.activeSession);
       setSessions(res.sessions);
+      if (res.activeSession) {
+        setClosingCashRupees((res.activeSession.expectedCashPaise / 100).toFixed(2));
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load sessions.");
     } finally {
@@ -53,12 +66,14 @@ export function PosSessionsView({
       setError("Select a billing counter first.");
       return;
     }
+    const openingCashPaise = Math.max(0, Math.round((Number(openingCashRupees) || 0) * 100));
     setSaving(true);
     setError(null);
     try {
       const res = await posOpenSession(token, {
         terminalId,
         ...(activeSectionId ? { sectionId: activeSectionId } : {}),
+        openingCashPaise,
         ...(note.trim() ? { openingNote: note.trim() } : {}),
       });
       onSessionChange(res.session);
@@ -74,10 +89,17 @@ export function PosSessionsView({
 
   async function handleClose() {
     if (!activeSession) return;
+    const closingCashPaise =
+      closingCashRupees.trim() === ""
+        ? activeSession.expectedCashPaise
+        : Math.max(0, Math.round((Number(closingCashRupees) || 0) * 100));
     setSaving(true);
     setError(null);
     try {
-      const res = await posCloseSession(token, activeSession.id, note.trim() || undefined);
+      const res = await posCloseSession(token, activeSession.id, {
+        closingCashPaise,
+        ...(note.trim() ? { closingNote: note.trim() } : {}),
+      });
       setLastClosed(res.session);
       onSessionChange(null);
       setNote("");
@@ -89,15 +111,36 @@ export function PosSessionsView({
     }
   }
 
+  async function handleAcknowledge(sessionId: string) {
+    setAckingId(sessionId);
+    setError(null);
+    try {
+      await posAcknowledgeSession(token, sessionId);
+      await loadSessions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to acknowledge EOD session.");
+    } finally {
+      setAckingId(null);
+    }
+  }
+
+  const enteredClosingPaise =
+    closingCashRupees.trim() === ""
+      ? (activeSession?.expectedCashPaise ?? 0)
+      : Math.max(0, Math.round((Number(closingCashRupees) || 0) * 100));
+  const liveVariancePaise = activeSession
+    ? enteredClosingPaise - activeSession.expectedCashPaise
+    : 0;
+
   return (
     <div className="space-y-5 text-xs">
       <div>
         <h1 className="text-lg font-bold text-slate-900 flex items-center gap-2">
           <Clock className="size-5 text-amber-600" />
-          Counter Sessions (Bill-Based Open / Close)
+          Counter Sessions &amp; Cash Drawer (EOD Open / Close)
         </h1>
         <p className="text-xs text-slate-500">
-          Track shift openings and closings by bills issued, units sold, and bill number range.
+          Track opening cash float, live cash drawer balance, closing cash count, variance, and Admin EOD acknowledgement.
         </p>
       </div>
 
@@ -109,12 +152,17 @@ export function PosSessionsView({
 
       {lastClosed && (
         <div className="rounded-2xl border border-emerald-300 bg-emerald-50 p-4 space-y-1.5">
-          <p className="font-bold text-emerald-900">Session Closed Successfully</p>
+          <p className="font-bold text-emerald-900">Counter Session Closed — Pending Admin EOD Acknowledgement</p>
           <p className="text-emerald-800">
-            Counter: <strong>{lastClosed.terminalName}</strong> • Bills Issued:{" "}
-            <strong>{lastClosed.totalBillsCount}</strong> • Units Sold:{" "}
-            <strong>{lastClosed.totalUnitsSold}</strong> • Returns:{" "}
-            <strong>{lastClosed.returnedBillsCount}</strong>
+            Counter: <strong>{lastClosed.terminalName}</strong> • Bills:{" "}
+            <strong>{lastClosed.totalBillsCount}</strong> • Opening Cash:{" "}
+            <strong>{formatInr(lastClosed.openingCashPaise)}</strong> • Expected Cash:{" "}
+            <strong>{formatInr(lastClosed.expectedCashPaise)}</strong> • Counted:{" "}
+            <strong>{formatInr(lastClosed.closingCashPaise ?? 0)}</strong> • Variance:{" "}
+            <strong>
+              {(lastClosed.cashVariancePaise ?? 0) >= 0 ? "+" : "-"}
+              {formatInr(Math.abs(lastClosed.cashVariancePaise ?? 0))}
+            </strong>
           </p>
           <p className="font-mono text-[11px] text-emerald-800">
             Bill Range: {lastClosed.firstBillNumber || "—"} → {lastClosed.lastBillNumber || "—"}
@@ -153,35 +201,96 @@ export function PosSessionsView({
             </div>
           </div>
 
+          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
+            <div>
+              <p className="text-[10px] text-slate-500 font-semibold">Opening Float</p>
+              <p className="text-sm font-black text-slate-900">{formatInr(activeSession.openingCashPaise)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-500 font-semibold">Cash Sales (+)</p>
+              <p className="text-sm font-black text-emerald-700">{formatInr(activeSession.cashSalesPaise)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-500 font-semibold">Cash Refunds (-)</p>
+              <p className="text-sm font-black text-red-700">{formatInr(activeSession.cashRefundsPaise)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-500 font-semibold">Expected Drawer Cash</p>
+              <p className="text-sm font-black text-slate-900">{formatInr(activeSession.expectedCashPaise)}</p>
+            </div>
+            <div>
+              <p className="text-[10px] text-slate-500 font-semibold">UPI / Card</p>
+              <p className="text-sm font-bold text-indigo-700">
+                {formatInr(activeSession.upiSalesPaise + activeSession.cardSalesPaise)}
+              </p>
+            </div>
+          </div>
+
           <p className="font-mono text-[11px] text-slate-600">
             Bill Range: {activeSession.firstBillNumber || "No bills yet"} →{" "}
             {activeSession.lastBillNumber || "—"}
           </p>
 
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional closing note (e.g. Shift handover)"
-              className="flex-1 min-w-52 rounded-xl border border-slate-300 bg-white px-3 py-2"
-            />
+          <div className="grid md:grid-cols-3 gap-3 items-end pt-2 border-t border-slate-200">
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Actual Closing Cash Counted (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={closingCashRupees}
+                onChange={(e) => setClosingCashRupees(e.target.value)}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+              />
+              <p
+                className={`mt-1 text-[11px] font-semibold ${
+                  liveVariancePaise === 0
+                    ? "text-emerald-700"
+                    : liveVariancePaise > 0
+                      ? "text-indigo-700"
+                      : "text-red-700"
+                }`}
+              >
+                {liveVariancePaise === 0
+                  ? "Drawer Matched (₹0.00 variance)"
+                  : liveVariancePaise > 0
+                    ? `Excess Cash: +${formatInr(liveVariancePaise)}`
+                    : `Short Cash: -${formatInr(Math.abs(liveVariancePaise))}`}
+              </p>
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Closing Note (Optional)
+              </label>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="Shift handover / cash variance note"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+              />
+            </div>
             <button
               type="button"
               disabled={saving}
               onClick={handleClose}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-slate-900 px-5 py-2.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
             >
               <Lock className="size-3.5" />
-              {saving ? "Closing..." : "Close Counter Session"}
+              {saving ? "Closing..." : "Close Counter & Save EOD"}
             </button>
           </div>
         </div>
       ) : (
         <div className="rounded-2xl border border-amber-200 bg-white p-5 shadow-xs space-y-3">
           <div>
-            <p className="text-sm font-bold text-slate-900">No Active Session Open</p>
+            <p className="text-sm font-bold text-slate-900 flex items-center gap-2">
+              <Wallet className="size-4 text-amber-600" />
+              Open Counter Session &amp; Cash Drawer
+            </p>
             <p className="text-[11px] text-slate-600 mt-0.5">
-              Open a bill-based session on{" "}
+              Counter:{" "}
               <strong>
                 {terminals.find((t) => t.id === activeTerminalId)?.name ||
                   terminals[0]?.name ||
@@ -190,21 +299,39 @@ export function PosSessionsView({
               {activeSectionId
                 ? `(${sections.find((s) => s.id === activeSectionId)?.name || "Section"})`
                 : ""}
-              .
             </p>
           </div>
-          <div className="flex flex-wrap gap-2">
-            <input
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              placeholder="Optional opening note (e.g. Morning counter)"
-              className="flex-1 min-w-52 rounded-xl border border-slate-300 bg-white px-3 py-2"
-            />
+          <div className="grid md:grid-cols-3 gap-3 items-end">
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Opening Cash Float in Drawer (₹)
+              </label>
+              <input
+                type="number"
+                min={0}
+                step="0.01"
+                value={openingCashRupees}
+                onChange={(e) => setOpeningCashRupees(e.target.value)}
+                placeholder="e.g. 1000"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 font-bold"
+              />
+            </div>
+            <div>
+              <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                Opening Note (Optional)
+              </label>
+              <input
+                value={note}
+                onChange={(e) => setNote(e.target.value)}
+                placeholder="e.g. Morning shift float"
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2"
+              />
+            </div>
             <button
               type="button"
               disabled={saving}
               onClick={handleOpen}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2 font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 py-2.5 font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
             >
               <Play className="size-3.5" />
               {saving ? "Opening..." : "Open Session"}
@@ -215,7 +342,7 @@ export function PosSessionsView({
 
       <div className="rounded-2xl border border-slate-200 bg-white shadow-xs overflow-hidden">
         <div className="px-4 py-3 border-b border-slate-200 bg-slate-50 font-bold text-slate-700">
-          Session History
+          Session History &amp; EOD Cash Reconciliation
         </div>
         {loading ? (
           <p className="text-slate-400 py-8 text-center">Loading sessions...</p>
@@ -229,8 +356,11 @@ export function PosSessionsView({
                   <th className="py-2.5 px-4">Employee &amp; Counter</th>
                   <th className="py-2.5 px-3">Opened / Closed</th>
                   <th className="py-2.5 px-3">Bill Range</th>
-                  <th className="py-2.5 px-3 text-center">Bills / Units</th>
-                  <th className="py-2.5 px-4 text-right">Status</th>
+                  <th className="py-2.5 px-3 text-right">Opening</th>
+                  <th className="py-2.5 px-3 text-right">Expected</th>
+                  <th className="py-2.5 px-3 text-right">Closing</th>
+                  <th className="py-2.5 px-3 text-right">Variance</th>
+                  <th className="py-2.5 px-4 text-right">Status / Admin EOD</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
@@ -241,6 +371,9 @@ export function PosSessionsView({
                       <p className="text-[11px] text-slate-500">
                         {s.terminalName} ({s.terminalCode})
                         {s.sectionName ? ` • ${s.sectionName}` : ""}
+                      </p>
+                      <p className="text-[10px] text-slate-400">
+                        {s.totalBillsCount} bills • {s.totalUnitsSold} units • {s.returnedBillsCount} ret
                       </p>
                     </td>
                     <td className="py-3 px-3 text-slate-600">
@@ -254,20 +387,63 @@ export function PosSessionsView({
                     <td className="py-3 px-3 font-mono text-[11px] text-slate-600">
                       {s.firstBillNumber || "—"} → {s.lastBillNumber || "—"}
                     </td>
-                    <td className="py-3 px-3 text-center">
-                      <span className="font-bold">{s.totalBillsCount}</span> bills •{" "}
-                      {s.totalUnitsSold} units • {s.returnedBillsCount} ret
+                    <td className="py-3 px-3 text-right font-semibold">
+                      {formatInr(s.openingCashPaise)}
                     </td>
-                    <td className="py-3 px-4 text-right">
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                          s.status === "OPEN"
-                            ? "bg-emerald-100 text-emerald-800"
-                            : "bg-slate-100 text-slate-600"
-                        }`}
-                      >
-                        {s.status}
-                      </span>
+                    <td className="py-3 px-3 text-right font-semibold">
+                      {formatInr(s.expectedCashPaise)}
+                    </td>
+                    <td className="py-3 px-3 text-right font-semibold">
+                      {s.closingCashPaise !== null ? formatInr(s.closingCashPaise) : "—"}
+                    </td>
+                    <td className="py-3 px-3 text-right font-bold">
+                      {s.cashVariancePaise !== null ? (
+                        <span
+                          className={
+                            s.cashVariancePaise === 0
+                              ? "text-emerald-700"
+                              : s.cashVariancePaise > 0
+                                ? "text-indigo-700"
+                                : "text-red-700"
+                          }
+                        >
+                          {s.cashVariancePaise >= 0 ? "+" : "-"}
+                          {formatInr(Math.abs(s.cashVariancePaise))}
+                        </span>
+                      ) : (
+                        "—"
+                      )}
+                    </td>
+                    <td className="py-3 px-4 text-right space-y-1">
+                      <div>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            s.status === "OPEN"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-slate-100 text-slate-700"
+                          }`}
+                        >
+                          {s.status}
+                        </span>
+                      </div>
+                      {s.status === "CLOSED" &&
+                        (s.acknowledgedAt ? (
+                          <p className="text-[10px] font-semibold text-emerald-700 inline-flex items-center gap-1">
+                            <CheckCircle2 className="size-3" />
+                            Ack by {s.acknowledgedByName || "Owner"}
+                          </p>
+                        ) : isOwner ? (
+                          <button
+                            type="button"
+                            disabled={ackingId === s.id}
+                            onClick={() => void handleAcknowledge(s.id)}
+                            className="rounded-lg bg-amber-500 px-2.5 py-1 text-[10px] font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+                          >
+                            {ackingId === s.id ? "Saving..." : "Acknowledge EOD"}
+                          </button>
+                        ) : (
+                          <p className="text-[10px] text-amber-700 font-semibold">Pending Owner Ack</p>
+                        ))}
                     </td>
                   </tr>
                 ))}

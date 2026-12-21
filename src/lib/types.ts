@@ -37,6 +37,19 @@ export type PosSession = {
   closedAt: string | null;
   openingNote: string | null;
   closingNote: string | null;
+  openingCashPaise: number;
+  closingCashPaise: number | null;
+  expectedCashPaise: number;
+  cashVariancePaise: number | null;
+  cashSalesPaise: number;
+  cashTenderedPaise: number;
+  cashChangePaise: number;
+  upiSalesPaise: number;
+  cardSalesPaise: number;
+  cashRefundsPaise: number;
+  acknowledgedAt: string | null;
+  acknowledgedById: string | null;
+  acknowledgedByName: string | null;
   totalBillsCount: number;
   returnedBillsCount: number;
   totalUnitsSold: number;
@@ -107,6 +120,8 @@ export type PosSalesReport = {
     range: string;
     totalOrders: number;
     totalRevenuePaise: number;
+    grossTaxPaise: number;
+    returnedTaxPaise: number;
     totalTaxPaise: number;
     cgstPaise: number;
     sgstPaise: number;
@@ -117,25 +132,61 @@ export type PosSalesReport = {
     web: { orders: number; revenuePaise: number };
     pos: { orders: number; revenuePaise: number };
     payments: { RAZORPAY: number; CASH: number; UPI: number; CARD: number };
+    cashTender: {
+      cashTenderedPaise: number;
+      cashChangeGivenPaise: number;
+      cashSalesPaise: number;
+      cashRefundsOutPaise: number;
+      netCashInHandPaise: number;
+    };
   };
+  gstSlabs: Array<{
+    gstRate: number;
+    grossTaxablePaise: number;
+    returnedTaxablePaise: number;
+    netTaxablePaise: number;
+    grossTaxPaise: number;
+    returnedTaxPaise: number;
+    netTaxPaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+  }>;
   employees: Array<{ name: string; orders: number; revenuePaise: number }>;
   sections: Array<{ name: string; orders: number; revenuePaise: number }>;
-  sessions: Array<{
+  sessions: PosSession[];
+  salesRegister: Array<{
+    billNumber: string;
+    createdAt: string;
+    status: string;
+    counterName: string;
+    sectionName: string;
+    billedByName: string;
+    customerName: string;
+    customerPhone: string;
+    taxablePaise: number;
+    cgstPaise: number;
+    sgstPaise: number;
+    taxPaise: number;
+    discountPaise: number;
+    totalPaise: number;
+    paymentMethods: string;
+    cashTenderedPaise: number;
+    cashChangePaise: number;
+  }>;
+  returnsRegister: Array<{
     id: string;
-    employeeName: string;
-    terminalName: string;
-    terminalCode: string;
-    sectionName: string | null;
-    status: "OPEN" | "CLOSED";
-    openedAt: string;
-    closedAt: string | null;
-    openingNote: string | null;
-    closingNote: string | null;
-    totalBillsCount: number;
-    returnedBillsCount: number;
-    totalUnitsSold: number;
-    firstBillNumber: string | null;
-    lastBillNumber: string | null;
+    billNumber: string;
+    customerName: string;
+    customerPhone: string;
+    createdAt: string;
+    refundMethod: string;
+    refundPaise: number;
+    taxableReversedPaise: number;
+    cgstReversedPaise: number;
+    sgstReversedPaise: number;
+    taxReversedPaise: number;
+    reason: string;
+    processedByName: string;
   }>;
 };
 
@@ -177,6 +228,8 @@ export type PosCustomer = {
 export type PosPaymentInput = {
   method: "CASH" | "UPI" | "CARD";
   amountPaise: number;
+  tenderedPaise?: number;
+  changePaise?: number;
   reference?: string;
 };
 
@@ -210,6 +263,7 @@ export type PosOrder = {
     sku: string;
     hsnCode: string | null;
     quantity: number;
+    returnedQuantity?: number;
     unitPricePaise: number;
     unitMrpPaise: number;
     lineDiscountPaise: number;
@@ -221,9 +275,19 @@ export type PosOrder = {
     id: string;
     provider: string;
     amountPaise: number;
+    tenderedPaise?: number | null;
+    changePaise?: number;
     status: string;
     method: string | null;
     providerPaymentId: string | null;
+  }>;
+  returns?: Array<{
+    id: string;
+    reason: string;
+    refundMethod: string;
+    refundPaise: number;
+    createdAt: string;
+    items: Array<{ billItemId: string; quantity: number }>;
   }>;
 };
 
