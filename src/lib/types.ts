@@ -151,7 +151,40 @@ export type PosSalesReport = {
     cgstPaise: number;
     sgstPaise: number;
   }>;
-  employees: Array<{ name: string; orders: number; revenuePaise: number }>;
+  employees: Array<{
+    id: string;
+    name: string;
+    orders: number;
+    returnedOrders: number;
+    unitsSold: number;
+    revenuePaise: number;
+    discountPaise: number;
+    refundsPaise: number;
+    netRevenuePaise: number;
+    cashPaise: number;
+    upiPaise: number;
+    cardPaise: number;
+    bills: Array<{
+      billNumber: string;
+      createdAt: string;
+      status: string;
+      customerName: string;
+      customerPhone: string;
+      counterName: string;
+      sectionName: string;
+      units: number;
+      discountPaise: number;
+      totalPaise: number;
+      paymentMethods: string;
+      items: Array<{
+        productName: string;
+        variantLabel: string;
+        sku: string;
+        quantity: number;
+        totalPaise: number;
+      }>;
+    }>;
+  }>;
   sections: Array<{ name: string; orders: number; revenuePaise: number }>;
   sessions: PosSession[];
   salesRegister: Array<{
