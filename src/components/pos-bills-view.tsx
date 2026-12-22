@@ -26,6 +26,7 @@ export function PosBillsView({
   const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [returnTarget, setReturnTarget] = React.useState<PosOrder | null>(null);
   const [returnQuantities, setReturnQuantities] = React.useState<Record<string, number>>({});
+  const [returnRefundMethod, setReturnRefundMethod] = React.useState<"CASH" | "UPI" | "CARD">("CASH");
   const [returnReason, setReturnReason] = React.useState("Size / Customer Exchange");
   const [returning, setReturning] = React.useState(false);
 
@@ -75,6 +76,7 @@ export function PosBillsView({
     try {
       const res = await posReturnOrder(token, returnTarget.id, {
         items: itemsToReturn,
+        refundMethod: returnRefundMethod,
         reason: returnReason.trim() || "In-store return",
       });
       setReturnTarget(null);
@@ -160,34 +162,50 @@ export function PosBillsView({
             </button>
           </div>
           <div className="grid sm:grid-cols-2 gap-2">
-            {returnTarget.items.map((item) => (
-              <div
-                key={item.id}
-                className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-slate-200"
-              >
-                <div>
-                  <p className="font-semibold text-slate-900">{item.productName}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {item.variantLabel} • Sold: {item.quantity} • HSN: {item.hsnCode || "61091000"}
-                  </p>
+            {returnTarget.items.map((item) => {
+              const returnable = Math.max(0, item.quantity - (item.returnedQuantity ?? 0));
+              return (
+                <div
+                  key={item.id}
+                  className="flex items-center justify-between bg-white p-2.5 rounded-xl border border-slate-200"
+                >
+                  <div>
+                    <p className="font-semibold text-slate-900">{item.productName}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {item.variantLabel} • Sold: {item.quantity} • Returnable: {returnable}
+                    </p>
+                  </div>
+                  <input
+                    type="number"
+                    min={0}
+                    max={returnable}
+                    disabled={returnable === 0}
+                    value={returnQuantities[item.id] ?? 0}
+                    onChange={(e) =>
+                      setReturnQuantities((prev) => ({
+                        ...prev,
+                        [item.id]: Math.max(
+                          0,
+                          Math.min(returnable, Math.floor(Number(e.target.value) || 0)),
+                        ),
+                      }))
+                    }
+                    className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-center font-bold disabled:bg-slate-100"
+                  />
                 </div>
-                <input
-                  type="number"
-                  min={0}
-                  max={item.quantity}
-                  value={returnQuantities[item.id] ?? 0}
-                  onChange={(e) =>
-                    setReturnQuantities((prev) => ({
-                      ...prev,
-                      [item.id]: Math.max(0, Math.min(item.quantity, Number(e.target.value) || 0)),
-                    }))
-                  }
-                  className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-center font-bold"
-                />
-              </div>
-            ))}
+              );
+            })}
           </div>
           <div className="flex flex-wrap gap-2">
+            <select
+              value={returnRefundMethod}
+              onChange={(e) => setReturnRefundMethod(e.target.value as "CASH" | "UPI" | "CARD")}
+              className="rounded-lg border border-slate-300 bg-white px-3 py-2 font-semibold"
+            >
+              <option value="CASH">Cash Refund</option>
+              <option value="UPI">UPI Refund</option>
+              <option value="CARD">Card Refund</option>
+            </select>
             <input
               value={returnReason}
               onChange={(e) => setReturnReason(e.target.value)}

@@ -106,8 +106,11 @@ export function ReceiptPrint({
     <div id="pos-thermal-receipt" className="hidden print:block font-mono text-[11px] leading-snug text-black">
       <div className="text-center border-b border-dashed border-black pb-2 mb-2">
         <p className="text-sm font-bold uppercase">{store?.legalName || "GM GARMENTS"}</p>
-        <p className="text-[10px]">{store?.address || "Tiruppur, Tamil Nadu"}</p>
+        <p className="text-[10px]">
+          {store?.addressLine || store?.address || "Tiruppur, Tamil Nadu"}
+        </p>
         {store?.phone && <p className="text-[10px]">Ph: {store.phone}</p>}
+        {store?.gstin && <p className="text-[10px]">GSTIN: {store.gstin}</p>}
         <p className="mt-1 font-bold text-[11px]">TAX INVOICE (RETAIL POS)</p>
       </div>
 

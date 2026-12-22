@@ -230,7 +230,9 @@ export type PosSalesReport = {
 export type PosStoreInfo = {
   legalName: string;
   tradeName: string;
-  address: string;
+  address?: string;
+  addressLine?: string | null;
+  gstin?: string | null;
   phone: string;
 };
 

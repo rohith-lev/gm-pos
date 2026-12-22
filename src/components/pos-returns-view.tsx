@@ -321,7 +321,10 @@ export function PosReturnsView({
                             disabled={returnable === 0}
                             value={returnQty[it.id] ?? 0}
                             onChange={(e) => {
-                              const v = Math.max(0, Math.min(returnable, Number(e.target.value) || 0));
+                              const v = Math.max(
+                                0,
+                                Math.min(returnable, Math.floor(Number(e.target.value) || 0)),
+                              );
                               setReturnQty((prev) => ({ ...prev, [it.id]: v }));
                             }}
                             className="w-16 rounded-lg border border-slate-300 px-2 py-1 text-right font-semibold disabled:bg-slate-100"

@@ -25,18 +25,25 @@ export function PosReportsView({ token }: { token: string }) {
   const [selectedStaffId, setSelectedStaffId] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
+  const reqSeqRef = React.useRef(0);
+
   const load = React.useCallback(
     async (r: "today" | "7d" | "30d" | "all") => {
+      const seq = ++reqSeqRef.current;
+      setRange(r);
       setLoading(true);
       setError(null);
       try {
         const data = await posGetReports(token, r);
+        if (seq !== reqSeqRef.current) return;
         setReport(data);
-        setRange(r);
       } catch (err) {
+        if (seq !== reqSeqRef.current) return;
         setError(err instanceof Error ? err.message : "Failed to load sales dashboard.");
       } finally {
-        setLoading(false);
+        if (seq === reqSeqRef.current) {
+          setLoading(false);
+        }
       }
     },
     [token],
@@ -222,8 +229,9 @@ export function PosReportsView({ token }: { token: string }) {
           {report && (
             <button
               type="button"
+              disabled={loading}
               onClick={handleExportExcel}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-500 shadow-xs"
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-3.5 py-2 font-bold text-white hover:bg-emerald-500 shadow-xs disabled:opacity-50"
             >
               <Download className="size-3.5" />
               Export GST Excel (.xlsx)

@@ -39,12 +39,15 @@ export function PosSessionsView({
   const [error, setError] = React.useState<string | null>(null);
   const [lastClosed, setLastClosed] = React.useState<PosSession | null>(null);
 
+  const onSessionChangeRef = React.useRef(onSessionChange);
+  onSessionChangeRef.current = onSessionChange;
+
   const loadSessions = React.useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const res = await posListSessions(token);
-      onSessionChange(res.activeSession);
+      onSessionChangeRef.current(res.activeSession);
       setSessions(res.sessions);
       if (res.activeSession) {
         setClosingCashRupees((res.activeSession.expectedCashPaise / 100).toFixed(2));
@@ -54,7 +57,7 @@ export function PosSessionsView({
     } finally {
       setLoading(false);
     }
-  }, [token, onSessionChange]);
+  }, [token]);
 
   React.useEffect(() => {
     void loadSessions();
