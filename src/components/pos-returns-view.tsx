@@ -1,18 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { RotateCcw, Search, CheckCircle2, AlertTriangle } from "lucide-react";
+import { Clock, RotateCcw, Search, CheckCircle2, AlertTriangle } from "lucide-react";
 import { posListOrders, posReturnOrder } from "@/lib/pos-api";
-import { formatInr, type PosOrder } from "@/lib/types";
+import { formatInr, type PosOrder, type PosSession } from "@/lib/types";
 
 export function PosReturnsView({
   token,
+  activeSession,
+  onOpenSessionClick,
+  onReturnSuccess,
   initialBillNumber,
   onClearInitialBill,
   onAuthError,
   onStatusBanner,
 }: {
   token: string;
+  activeSession: PosSession | null;
+  onOpenSessionClick: () => void;
+  onReturnSuccess: () => void;
   initialBillNumber?: string | null;
   onClearInitialBill?: () => void;
   onAuthError: () => void;
@@ -105,6 +111,10 @@ export function PosReturnsView({
   }, [returnQty, selectedBill]);
 
   async function handleSubmitReturn() {
+    if (!activeSession) {
+      setError("Open a counter session before accepting a product return.");
+      return;
+    }
     if (!selectedBill || submitting) return;
     const items = Object.entries(returnQty)
       .filter(([, q]) => q > 0)
@@ -125,8 +135,9 @@ export function PosReturnsView({
       });
       onStatusBanner({
         type: "ok",
-        text: `Return processed for ${selectedBill.number} — Refund ${formatInr(res.refundValuePaise)} (${refundMethod}). Stock restocked.`,
+        text: `Return processed for ${selectedBill.number} — Refund ${formatInr(res.refundValuePaise)} (${refundMethod}). Stock restocked & tracked on session.`,
       });
+      onReturnSuccess();
       await lookupBill(selectedBill.number);
     } catch (err) {
       const status = (err as { status?: number })?.status;
@@ -151,6 +162,29 @@ export function PosReturnsView({
           Enter or scan the Bill ID printed on the receipt (e.g. POS-20261221-000017) to process item returns, restock inventory, and record refunds.
         </p>
       </div>
+
+      {!activeSession && (
+        <div className="rounded-2xl border border-amber-300 bg-amber-50 p-4 flex flex-wrap items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="flex size-9 items-center justify-center rounded-full bg-amber-200 text-amber-800 shrink-0">
+              <Clock className="size-4" />
+            </div>
+            <div>
+              <p className="text-xs font-bold text-amber-950">Counter Session Required for Returns</p>
+              <p className="text-[11px] text-amber-800">
+                Open a counter session first so every product return &amp; cash refund is tracked under your profile and drawer.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onOpenSessionClick}
+            className="rounded-xl bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
+          >
+            Open Session
+          </button>
+        </div>
+      )}
 
       <form
         onSubmit={(e) => {
@@ -338,7 +372,7 @@ export function PosReturnsView({
                 </div>
                 <button
                   type="button"
-                  disabled={submitting || totalRefundPaise <= 0}
+                  disabled={!activeSession || submitting || totalRefundPaise <= 0}
                   onClick={() => void handleSubmitReturn()}
                   className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
                 >

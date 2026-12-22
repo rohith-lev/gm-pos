@@ -111,6 +111,8 @@ export type PosCustomerListRow = {
   phone: string | null;
   email: string | null;
   orderCount: number;
+  returnsCount?: number;
+  totalRefundedPaise?: number;
   totalSpentPaise: number;
   lastOrderAt: string | null;
 };
@@ -156,6 +158,8 @@ export type PosSalesReport = {
     name: string;
     orders: number;
     returnedOrders: number;
+    returnsProcessedCount?: number;
+    returnsProcessedPaise?: number;
     unitsSold: number;
     revenuePaise: number;
     discountPaise: number;

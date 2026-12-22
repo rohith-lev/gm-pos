@@ -433,6 +433,11 @@ export function PosReportsView({ token }: { token: string }) {
                               <span className={e.returnedOrders > 0 ? "text-red-700 font-semibold" : "text-slate-400"}>
                                 {e.returnedOrders} ret
                               </span>
+                              {(e.returnsProcessedCount ?? 0) > 0 && (
+                                <p className="text-[10px] text-amber-700 font-semibold">
+                                  Accepted {e.returnsProcessedCount} return(s) ({formatInr(e.returnsProcessedPaise ?? 0)})
+                                </p>
+                              )}
                             </td>
                             <td className="py-2.5 px-3 text-right font-semibold">
                               {formatInr(e.revenuePaise)}

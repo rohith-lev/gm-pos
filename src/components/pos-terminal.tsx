@@ -1427,6 +1427,13 @@ export function PosTerminal() {
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosBillsView
             token={token}
+            activeSession={activeSession}
+            onOpenSessionClick={() => setActiveView("sessions")}
+            onReturnSuccess={() => {
+              void posListSessions(token)
+                .then((s) => setActiveSession(s.activeSession))
+                .catch(() => {});
+            }}
             onPrintOrder={(ord) => {
               setLastOrder(ord);
               setTimeout(() => printThermalReceipt(), 100);
@@ -1440,6 +1447,13 @@ export function PosTerminal() {
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosReturnsView
             token={token}
+            activeSession={activeSession}
+            onOpenSessionClick={() => setActiveView("sessions")}
+            onReturnSuccess={() => {
+              void posListSessions(token)
+                .then((s) => setActiveSession(s.activeSession))
+                .catch(() => {});
+            }}
             initialBillNumber={returnLookupBillNumber}
             onClearInitialBill={() => setReturnLookupBillNumber(null)}
             onAuthError={() => {

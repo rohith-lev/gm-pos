@@ -112,9 +112,21 @@ export function PosCustomersView({
                       <p className="font-mono text-xs">{c.phone || "—"}</p>
                       {c.email && <p className="text-[11px] text-slate-400">{c.email}</p>}
                     </td>
-                    <td className="py-3 px-3 text-center font-semibold">{c.orderCount}</td>
+                    <td className="py-3 px-3 text-center font-semibold">
+                      {c.orderCount}
+                      {(c.returnsCount ?? 0) > 0 && (
+                        <span className="ml-1 text-[10px] font-bold text-red-700">
+                          ({c.returnsCount} ret)
+                        </span>
+                      )}
+                    </td>
                     <td className="py-3 px-3 text-right font-bold text-slate-900">
                       {formatInr(c.totalSpentPaise)}
+                      {(c.totalRefundedPaise ?? 0) > 0 && (
+                        <p className="text-[10px] font-normal text-red-700">
+                          Refunded: {formatInr(c.totalRefundedPaise!)}
+                        </p>
+                      )}
                     </td>
                     <td className="py-3 px-3 text-slate-500">
                       {c.lastOrderAt ? new Date(c.lastOrderAt).toLocaleDateString("en-IN") : "—"}

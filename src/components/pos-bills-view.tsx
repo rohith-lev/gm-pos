@@ -3,14 +3,20 @@
 import * as React from "react";
 import { Printer, Receipt, RotateCcw, Search, X } from "lucide-react";
 import { posListOrders, posReturnOrder } from "@/lib/pos-api";
-import { formatInr, type PosOrder, type PosStoreInfo } from "@/lib/types";
+import { formatInr, type PosOrder, type PosSession, type PosStoreInfo } from "@/lib/types";
 
 export function PosBillsView({
   token,
+  activeSession,
+  onOpenSessionClick,
+  onReturnSuccess,
   onPrintOrder,
   onStoreUpdate,
 }: {
   token: string;
+  activeSession: PosSession | null;
+  onOpenSessionClick: () => void;
+  onReturnSuccess: () => void;
   onPrintOrder: (order: PosOrder) => void;
   onStoreUpdate: (store: PosStoreInfo) => void;
 }) {
@@ -48,6 +54,13 @@ export function PosBillsView({
 
   async function handleProcessReturn(e: React.FormEvent) {
     e.preventDefault();
+    if (!activeSession) {
+      setBanner({
+        type: "err",
+        text: "Open a counter session before accepting a product return.",
+      });
+      return;
+    }
     if (!returnTarget) return;
     const itemsToReturn = Object.entries(returnQuantities)
       .filter(([, qty]) => qty > 0)
@@ -68,8 +81,9 @@ export function PosBillsView({
       setReturnQuantities({});
       setBanner({
         type: "ok",
-        text: `Return processed (${formatInr(res.refundValuePaise)}). Shared stock restored.`,
+        text: `Return processed (${formatInr(res.refundValuePaise)}). Shared stock restored & tracked on session.`,
       });
+      onReturnSuccess();
       void load(query);
     } catch (err) {
       setBanner({ type: "err", text: err instanceof Error ? err.message : "Return failed." });
@@ -274,6 +288,13 @@ export function PosBillsView({
                           <button
                             type="button"
                             onClick={() => {
+                              if (!activeSession) {
+                                setBanner({
+                                  type: "err",
+                                  text: "Open a counter session before accepting a product return.",
+                                });
+                                return;
+                              }
                               setReturnTarget(ord);
                               setReturnQuantities({});
                             }}
