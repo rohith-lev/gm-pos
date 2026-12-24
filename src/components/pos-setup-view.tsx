@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { KeyRound, Plus, Settings, UserPlus, X } from "lucide-react";
+import { KeyRound, Plus, Settings, Store, UserPlus, X } from "lucide-react";
 import { posGetSetup, posRunSetupAction } from "@/lib/pos-api";
 import type { PosSetupData } from "@/lib/types";
 
@@ -27,11 +27,24 @@ export function PosSetupView({ token }: { token: string }) {
 
   const [overridePin, setOverridePin] = React.useState("");
 
+  const [storeName, setStoreName] = React.useState("");
+  const [storeAddress, setStoreAddress] = React.useState("");
+  const [storePhone, setStorePhone] = React.useState("");
+  const [storeGstin, setStoreGstin] = React.useState("");
+  const [storeFooter, setStoreFooter] = React.useState("");
+
   const load = React.useCallback(async () => {
     setLoading(true);
     try {
       const res = await posGetSetup(token);
       setData(res);
+      if (res.storeProfile) {
+        setStoreName(res.storeProfile.legalName || "");
+        setStoreAddress(res.storeProfile.addressLine || res.storeProfile.address || "");
+        setStorePhone(res.storeProfile.phone || "");
+        setStoreGstin(res.storeProfile.gstin || "");
+        setStoreFooter(res.storeProfile.footerNote || "");
+      }
     } catch (err) {
       setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to load POS setup." });
     } finally {
@@ -202,6 +215,72 @@ export function PosSetupView({ token }: { token: string }) {
                 </div>
               ))}
             </div>
+          </div>
+
+          {/* Shop Receipt & GSTIN Profile */}
+          <div className="lg:col-span-2 rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-3">
+            <h2 className="font-bold text-slate-900 flex items-center gap-1.5">
+              <Store className="size-4 text-amber-600" /> Shop Receipt Header, GSTIN &amp; Policy Footer
+            </h2>
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                void runAction(
+                  {
+                    action: "save_store_profile",
+                    legalName: storeName,
+                    addressLine: storeAddress,
+                    phone: storePhone,
+                    gstin: storeGstin || null,
+                    footerNote: storeFooter || null,
+                  },
+                  "Shop receipt profile & GSTIN saved.",
+                );
+              }}
+              className="grid sm:grid-cols-3 gap-2.5"
+            >
+              <input
+                required
+                value={storeName}
+                onChange={(e) => setStoreName(e.target.value)}
+                placeholder="Shop Legal / Trade Name"
+                className="rounded-lg border border-slate-300 px-3 py-1.5"
+              />
+              <input
+                required
+                value={storePhone}
+                onChange={(e) => setStorePhone(e.target.value)}
+                placeholder="Shop Phone"
+                className="rounded-lg border border-slate-300 px-3 py-1.5"
+              />
+              <input
+                value={storeGstin}
+                onChange={(e) => setStoreGstin(e.target.value.toUpperCase())}
+                placeholder="GSTIN (optional, e.g. 33AAAAA0000A1Z5)"
+                className="rounded-lg border border-slate-300 px-3 py-1.5 uppercase"
+              />
+              <input
+                required
+                value={storeAddress}
+                onChange={(e) => setStoreAddress(e.target.value)}
+                placeholder="Shop Address"
+                className="sm:col-span-2 rounded-lg border border-slate-300 px-3 py-1.5"
+              />
+              <input
+                value={storeFooter}
+                onChange={(e) => setStoreFooter(e.target.value)}
+                placeholder="Receipt Footer / Exchange Policy"
+                className="rounded-lg border border-slate-300 px-3 py-1.5"
+              />
+              <div className="sm:col-span-3 flex justify-end">
+                <button
+                  type="submit"
+                  className="rounded-lg bg-slate-900 px-4 py-1.5 font-bold text-white hover:bg-slate-800"
+                >
+                  Save Receipt Profile
+                </button>
+              </div>
+            </form>
           </div>
 
           {/* POS Staff */}

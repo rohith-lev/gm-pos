@@ -7,6 +7,7 @@ import { formatInr, type PosOrder, type PosSession, type PosStoreInfo } from "@/
 
 export function PosBillsView({
   token,
+  isStaff = false,
   activeSession,
   onOpenSessionClick,
   onReturnSuccess,
@@ -14,6 +15,7 @@ export function PosBillsView({
   onStoreUpdate,
 }: {
   token: string;
+  isStaff?: boolean;
   activeSession: PosSession | null;
   onOpenSessionClick: () => void;
   onReturnSuccess: () => void;
@@ -28,6 +30,7 @@ export function PosBillsView({
   const [returnQuantities, setReturnQuantities] = React.useState<Record<string, number>>({});
   const [returnRefundMethod, setReturnRefundMethod] = React.useState<"CASH" | "UPI" | "CARD">("CASH");
   const [returnReason, setReturnReason] = React.useState("Size / Customer Exchange");
+  const [returnPin, setReturnPin] = React.useState("");
   const [returning, setReturning] = React.useState(false);
 
   const onStoreUpdateRef = React.useRef(onStoreUpdate);
@@ -78,7 +81,9 @@ export function PosBillsView({
         items: itemsToReturn,
         refundMethod: returnRefundMethod,
         reason: returnReason.trim() || "In-store return",
+        ...(returnPin.trim() ? { managerPin: returnPin.trim() } : {}),
       });
+      setReturnPin("");
       setReturnTarget(null);
       setReturnQuantities({});
       setBanner({
@@ -213,6 +218,15 @@ export function PosBillsView({
               required
               className="flex-1 min-w-48 rounded-lg border border-slate-300 px-3 py-2 bg-white"
             />
+            {isStaff && (
+              <input
+                type="password"
+                value={returnPin}
+                onChange={(e) => setReturnPin(e.target.value)}
+                placeholder="Manager PIN (if set)"
+                className="w-36 rounded-lg border border-slate-300 px-3 py-2 bg-white"
+              />
+            )}
             <button
               type="submit"
               disabled={returning}

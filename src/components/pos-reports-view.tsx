@@ -18,7 +18,9 @@ function rupees(paise: number): number {
 }
 
 export function PosReportsView({ token }: { token: string }) {
-  const [range, setRange] = React.useState<"today" | "7d" | "30d" | "all">("today");
+  const [range, setRange] = React.useState<"today" | "7d" | "30d" | "all" | "custom">("today");
+  const [fromDate, setFromDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [toDate, setToDate] = React.useState(() => new Date().toISOString().slice(0, 10));
   const [report, setReport] = React.useState<PosSalesReport | null>(null);
   const [loading, setLoading] = React.useState(false);
   const [ackingId, setAckingId] = React.useState<string | null>(null);
@@ -28,13 +30,17 @@ export function PosReportsView({ token }: { token: string }) {
   const reqSeqRef = React.useRef(0);
 
   const load = React.useCallback(
-    async (r: "today" | "7d" | "30d" | "all") => {
+    async (r: "today" | "7d" | "30d" | "all" | "custom", customFrom?: string, customTo?: string) => {
       const seq = ++reqSeqRef.current;
       setRange(r);
       setLoading(true);
       setError(null);
       try {
-        const data = await posGetReports(token, r);
+        const data = await posGetReports(
+          token,
+          r,
+          r === "custom" ? { from: customFrom || fromDate, to: customTo || toDate } : undefined,
+        );
         if (seq !== reqSeqRef.current) return;
         setReport(data);
       } catch (err) {
@@ -46,7 +52,7 @@ export function PosReportsView({ token }: { token: string }) {
         }
       }
     },
-    [token],
+    [fromDate, toDate, token],
   );
 
   React.useEffect(() => {
@@ -193,6 +199,29 @@ export function PosReportsView({ token }: { token: string }) {
     const wsStaff = XLSX.utils.json_to_sheet(staffRows);
     XLSX.utils.book_append_sheet(wb, wsStaff, "Staff Performance");
 
+    // Sheet 7: Drawer Paid-Outs & Top Products
+    if (report.expensesRegister && report.expensesRegister.length > 0) {
+      const expRows = report.expensesRegister.map((ex) => ({
+        Date: new Date(ex.createdAt).toLocaleString("en-IN"),
+        Counter: ex.counterName,
+        Staff: ex.recordedByName,
+        "Amount (INR)": rupees(ex.amountPaise),
+        Reason: ex.reason,
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(expRows), "Drawer Paid Outs");
+    }
+
+    if (report.topProducts && report.topProducts.length > 0) {
+      const prodRows = report.topProducts.map((tp) => ({
+        SKU: tp.sku,
+        Product: tp.productName,
+        Variant: tp.variantLabel,
+        "Units Sold": tp.unitsSold,
+        "Revenue (INR)": rupees(tp.revenuePaise),
+      }));
+      XLSX.utils.book_append_sheet(wb, XLSX.utils.json_to_sheet(prodRows), "Top Products");
+    }
+
     const dateTag = new Date().toISOString().slice(0, 10);
     XLSX.writeFile(wb, `GM-Garments-GST-Auditor-Report-${range}-${dateTag}.xlsx`);
   }
@@ -224,6 +253,33 @@ export function PosReportsView({ token }: { token: string }) {
                 {r}
               </button>
             ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-1">
+            <input
+              type="date"
+              value={fromDate}
+              onChange={(e) => setFromDate(e.target.value)}
+              className="text-[11px] font-semibold text-slate-700"
+            />
+            <span className="text-slate-400">→</span>
+            <input
+              type="date"
+              value={toDate}
+              onChange={(e) => setToDate(e.target.value)}
+              className="text-[11px] font-semibold text-slate-700"
+            />
+            <button
+              type="button"
+              onClick={() => void load("custom", fromDate, toDate)}
+              className={`rounded-lg px-2.5 py-1 text-[11px] font-bold ${
+                range === "custom"
+                  ? "bg-slate-900 text-white"
+                  : "bg-slate-100 text-slate-700 hover:bg-slate-200"
+              }`}
+            >
+              Apply
+            </button>
           </div>
 
           {report && (
@@ -313,7 +369,7 @@ export function PosReportsView({ token }: { token: string }) {
               <Wallet className="size-4 text-emerald-600" />
               Cash Tender Tracking
             </h3>
-            <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 pt-1">
+            <div className="grid grid-cols-2 sm:grid-cols-6 gap-3 pt-1">
               <div>
                 <p className="text-[11px] text-slate-500">Cash Tendered</p>
                 <p className="text-base font-black text-slate-900">
@@ -339,11 +395,79 @@ export function PosReportsView({ token }: { token: string }) {
                 </p>
               </div>
               <div>
+                <p className="text-[11px] text-slate-500">Drawer Paid-Outs</p>
+                <p className="text-base font-black text-amber-700">
+                  {formatInr(report.summary.cashTender.cashExpensesOutPaise ?? 0)}
+                </p>
+              </div>
+              <div>
                 <p className="text-[11px] text-slate-500">Net Cash In Hand</p>
                 <p className="text-base font-black text-slate-900">
                   {formatInr(report.summary.cashTender.netCashInHandPaise)}
                 </p>
               </div>
+            </div>
+          </div>
+
+          {/* Top Products & Low Stock Alerts */}
+          <div className="grid lg:grid-cols-2 gap-4">
+            <div className="rounded-2xl border border-slate-200 bg-white p-4 shadow-xs space-y-2.5">
+              <h3 className="font-bold text-slate-800">Top-Selling Products (In Range)</h3>
+              {!report.topProducts || report.topProducts.length === 0 ? (
+                <p className="text-slate-400 py-4">No product sales in this range.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                  {report.topProducts.map((tp) => (
+                    <div key={tp.sku} className="py-2 flex items-center justify-between">
+                      <div>
+                        <p className="font-semibold text-slate-800">{tp.productName}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {tp.variantLabel} • {tp.sku}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="font-bold text-slate-900">{formatInr(tp.revenuePaise)}</p>
+                        <p className="text-[10px] text-slate-500">{tp.unitsSold} units</p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+
+            <div className="rounded-2xl border border-red-200 bg-white p-4 shadow-xs space-y-2.5">
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-red-800">Low Stock Alerts (≤ 5 units)</h3>
+                <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                  {report.lowStockProducts?.length ?? 0} items
+                </span>
+              </div>
+              {!report.lowStockProducts || report.lowStockProducts.length === 0 ? (
+                <p className="text-slate-400 py-4">All active POS items are well stocked.</p>
+              ) : (
+                <div className="divide-y divide-slate-100 max-h-60 overflow-y-auto">
+                  {report.lowStockProducts.map((lp) => (
+                    <div key={lp.id} className="py-2 flex items-center justify-between">
+                      <div>
+                        <p className="font-semibold text-slate-800">{lp.name}</p>
+                        <p className="text-[11px] text-slate-500">
+                          {[lp.size, lp.colorName].filter(Boolean).join(" / ") || lp.sku}
+                          {lp.rackLocation ? ` • Rack ${lp.rackLocation}` : ""}
+                        </p>
+                      </div>
+                      <span
+                        className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
+                          lp.stock <= 0
+                            ? "bg-red-600 text-white"
+                            : "bg-amber-100 text-amber-900"
+                        }`}
+                      >
+                        {lp.stock <= 0 ? "OUT OF STOCK" : `${lp.stock} left`}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
 

@@ -47,6 +47,14 @@ export type PosSession = {
   upiSalesPaise: number;
   cardSalesPaise: number;
   cashRefundsPaise: number;
+  cashExpensesPaise?: number;
+  expenses?: Array<{
+    id: string;
+    amountPaise: number;
+    reason: string;
+    createdAt: string;
+    recordedByName: string;
+  }>;
   acknowledgedAt: string | null;
   acknowledgedById: string | null;
   acknowledgedByName: string | null;
@@ -103,6 +111,7 @@ export type PosSetupData = {
     _count: { posBillsBilled: number };
   }>;
   hasOverridePin: boolean;
+  storeProfile?: PosStoreInfo;
 };
 
 export type PosCustomerListRow = {
@@ -139,6 +148,7 @@ export type PosSalesReport = {
       cashChangeGivenPaise: number;
       cashSalesPaise: number;
       cashRefundsOutPaise: number;
+      cashExpensesOutPaise?: number;
       netCashInHandPaise: number;
     };
   };
@@ -225,6 +235,30 @@ export type PosSalesReport = {
     reason: string;
     processedByName: string;
   }>;
+  topProducts?: Array<{
+    sku: string;
+    productName: string;
+    variantLabel: string;
+    unitsSold: number;
+    revenuePaise: number;
+  }>;
+  lowStockProducts?: Array<{
+    id: string;
+    name: string;
+    sku: string;
+    size: string | null;
+    colorName: string | null;
+    stock: number;
+    rackLocation: string | null;
+  }>;
+  expensesRegister?: Array<{
+    id: string;
+    createdAt: string;
+    amountPaise: number;
+    reason: string;
+    recordedByName: string;
+    counterName: string;
+  }>;
 };
 
 export type PosStoreInfo = {
@@ -234,6 +268,7 @@ export type PosStoreInfo = {
   addressLine?: string | null;
   gstin?: string | null;
   phone: string;
+  footerNote?: string | null;
 };
 
 export type PosLookupItem = {

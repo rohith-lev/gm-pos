@@ -197,6 +197,7 @@ export function posReturnOrder(
     items: Array<{ orderItemId: string; quantity: number }>;
     refundMethod?: "CASH" | "UPI" | "CARD";
     reason: string;
+    managerPin?: string;
     note?: string;
   },
 ) {
@@ -251,6 +252,21 @@ export function posAcknowledgeSession(token: string, sessionId: string) {
       method: "POST",
       token,
       body: {},
+    },
+  );
+}
+
+export function posAddSessionExpense(
+  token: string,
+  sessionId: string,
+  input: { amountPaise: number; reason: string },
+) {
+  return posFetch<{ session: PosSession }>(
+    `/api/pos/sessions/${encodeURIComponent(sessionId)}/expenses`,
+    {
+      method: "POST",
+      token,
+      body: input,
     },
   );
 }
@@ -344,6 +360,15 @@ export function posListCustomers(token: string, q?: string) {
   );
 }
 
-export function posGetReports(token: string, range: "today" | "7d" | "30d" | "all" = "today") {
-  return posFetch<PosSalesReport>(`/api/pos/reports?range=${encodeURIComponent(range)}`, { token });
+export function posGetReports(
+  token: string,
+  range: "today" | "7d" | "30d" | "all" | "custom" = "today",
+  custom?: { from?: string; to?: string },
+) {
+  const params = new URLSearchParams({ range });
+  if (range === "custom" && custom?.from) {
+    params.set("from", custom.from);
+    if (custom.to) params.set("to", custom.to);
+  }
+  return posFetch<PosSalesReport>(`/api/pos/reports?${params.toString()}`, { token });
 }

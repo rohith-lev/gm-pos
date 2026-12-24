@@ -1,15 +1,76 @@
 "use client";
 
 import * as React from "react";
-import { Package, Plus, Save, Search, X } from "lucide-react";
+import { Package, Plus, Printer, Save, Search, X } from "lucide-react";
 import { posCreateProduct, posListManagedProducts, posUpdateProduct } from "@/lib/pos-api";
-import type { PosManagedProduct } from "@/lib/types";
+import { formatInr, type PosManagedProduct } from "@/lib/types";
+
+function escapeHtml(s: string): string {
+  return s
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function printBarcodeTag(p: PosManagedProduct) {
+  const existing = document.getElementById("pos-tag-iframe");
+  if (existing) existing.remove();
+  const iframe = document.createElement("iframe");
+  iframe.id = "pos-tag-iframe";
+  iframe.style.position = "fixed";
+  iframe.style.width = "0";
+  iframe.style.height = "0";
+  iframe.style.border = "0";
+  document.body.appendChild(iframe);
+  const doc = iframe.contentDocument || iframe.contentWindow?.document;
+  if (!doc) {
+    iframe.remove();
+    return;
+  }
+  const code = p.barcode || p.sku;
+  const variant = [p.size, p.colorName].filter(Boolean).join(" / ");
+  doc.open();
+  doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Tag</title>
+<style>
+  @page { size: 50mm 28mm; margin: 0; }
+  html, body { margin: 0; padding: 0; width: 50mm; height: 28mm; font-family: Arial, sans-serif; }
+  .tag { padding: 2mm 2.5mm; border: 1px dashed #999; width: 45mm; height: 23mm; display: flex; flex-direction: column; justify-content: space-between; }
+  .title { font-size: 9px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 8px; color: #333; }
+  .code { font-family: monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 1.5px 0; text-align: center; }
+  .price { display: flex; justify-content: space-between; font-size: 9px; font-weight: 700; }
+  .mrp { text-decoration: line-through; color: #666; font-weight: 400; }
+</style></head><body>
+  <div class="tag">
+    <div>
+      <div class="title">${escapeHtml(p.name)}</div>
+      <div class="meta">${escapeHtml(variant || p.categoryName)} • ${escapeHtml(p.sku)}</div>
+    </div>
+    <div class="code">*${escapeHtml(code)}*</div>
+    <div class="price">
+      <span class="mrp">MRP ${escapeHtml(formatInr(p.mrpPaise))}</span>
+      <span>OFFER ${escapeHtml(formatInr(p.pricePaise))}</span>
+    </div>
+  </div>
+</body></html>`);
+  doc.close();
+  const win = iframe.contentWindow;
+  if (!win) {
+    iframe.remove();
+    return;
+  }
+  win.addEventListener("afterprint", () => setTimeout(() => iframe.remove(), 400), { once: true });
+  win.focus();
+  win.print();
+}
 
 export function PosProductsView({ token }: { token: string }) {
   const [query, setQuery] = React.useState("");
   const [products, setProducts] = React.useState<PosManagedProduct[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [savingId, setSavingId] = React.useState<string | null>(null);
+  const [lowStockOnly, setLowStockOnly] = React.useState(false);
   const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [showAdd, setShowAdd] = React.useState(false);
 
@@ -209,6 +270,18 @@ export function PosProductsView({ token }: { token: string }) {
 
           <button
             type="button"
+            onClick={() => setLowStockOnly((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+              lowStockOnly
+                ? "border-red-300 bg-red-50 text-red-700"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            Low Stock (≤ 5)
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowAdd((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
           >
@@ -381,7 +454,9 @@ export function PosProductsView({ token }: { token: string }) {
         </div>
       ) : (
         <div className="space-y-3">
-          {products.map((p) => {
+          {products
+            .filter((p) => (!lowStockOnly ? true : p.stock <= 5))
+            .map((p) => {
             const d = edits[p.id];
             if (!d) return null;
             return (
@@ -399,16 +474,30 @@ export function PosProductsView({ token }: { token: string }) {
                       {p.size ? ` • ${p.size}` : ""}
                       {p.colorName ? ` / ${p.colorName}` : ""}
                     </span>
+                    {p.stock <= 5 && (
+                      <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
+                        Low Stock: {p.stock}
+                      </span>
+                    )}
                   </div>
-                  <button
-                    type="button"
-                    disabled={savingId === p.id}
-                    onClick={() => saveItem(p.id)}
-                    className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
-                  >
-                    <Save className="size-3" />
-                    {savingId === p.id ? "Saving..." : "Save"}
-                  </button>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => printBarcodeTag(p)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
+                    >
+                      <Printer className="size-3" /> Print Tag
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingId === p.id}
+                      onClick={() => saveItem(p.id)}
+                      className="inline-flex items-center gap-1 rounded-lg bg-slate-900 px-3 py-1.5 font-bold text-white hover:bg-slate-800 disabled:opacity-50"
+                    >
+                      <Save className="size-3" />
+                      {savingId === p.id ? "Saving..." : "Save"}
+                    </button>
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-2 sm:grid-cols-8 gap-2">

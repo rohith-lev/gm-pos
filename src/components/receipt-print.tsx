@@ -238,8 +238,8 @@ export function ReceiptPrint({
       </div>
 
       <div className="text-center text-[10px]">
-        <p>Thank you for shopping at GM Garments!</p>
-        <p>Goods once sold can be exchanged within 7 days with bill.</p>
+        <p>Thank you for shopping at {store?.legalName || "GM Garments"}!</p>
+        <p>{store?.footerNote || "Goods once sold can be exchanged within 7 days with bill."}</p>
       </div>
     </div>
   );

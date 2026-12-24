@@ -4,6 +4,7 @@ import * as React from "react";
 import { CheckCircle2, Clock, Lock, Play, Wallet } from "lucide-react";
 import {
   posAcknowledgeSession,
+  posAddSessionExpense,
   posCloseSession,
   posListSessions,
   posOpenSession,
@@ -35,6 +36,9 @@ export function PosSessionsView({
   const [ackingId, setAckingId] = React.useState<string | null>(null);
   const [openingCashRupees, setOpeningCashRupees] = React.useState("0");
   const [closingCashRupees, setClosingCashRupees] = React.useState("");
+  const [expenseAmountRupees, setExpenseAmountRupees] = React.useState("");
+  const [expenseReason, setExpenseReason] = React.useState("");
+  const [addingExpense, setAddingExpense] = React.useState(false);
   const [note, setNote] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [lastClosed, setLastClosed] = React.useState<PosSession | null>(null);
@@ -127,6 +131,31 @@ export function PosSessionsView({
     }
   }
 
+  async function handleAddExpense(e: React.FormEvent) {
+    e.preventDefault();
+    if (!activeSession) return;
+    const amountPaise = Math.round((Number(expenseAmountRupees) || 0) * 100);
+    if (amountPaise < 100) {
+      setError("Enter a paid-out amount of at least ₹1.");
+      return;
+    }
+    setAddingExpense(true);
+    setError(null);
+    try {
+      await posAddSessionExpense(token, activeSession.id, {
+        amountPaise,
+        reason: expenseReason.trim(),
+      });
+      setExpenseAmountRupees("");
+      setExpenseReason("");
+      await loadSessions();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to record drawer paid-out.");
+    } finally {
+      setAddingExpense(false);
+    }
+  }
+
   const enteredClosingPaise =
     closingCashRupees.trim() === ""
       ? (activeSession?.expectedCashPaise ?? 0)
@@ -204,7 +233,7 @@ export function PosSessionsView({
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
+          <div className="grid grid-cols-2 sm:grid-cols-6 gap-2.5 rounded-xl bg-slate-50 border border-slate-200 p-3">
             <div>
               <p className="text-[10px] text-slate-500 font-semibold">Opening Float</p>
               <p className="text-sm font-black text-slate-900">{formatInr(activeSession.openingCashPaise)}</p>
@@ -218,6 +247,10 @@ export function PosSessionsView({
               <p className="text-sm font-black text-red-700">{formatInr(activeSession.cashRefundsPaise)}</p>
             </div>
             <div>
+              <p className="text-[10px] text-slate-500 font-semibold">Paid-Out (-)</p>
+              <p className="text-sm font-black text-amber-700">{formatInr(activeSession.cashExpensesPaise ?? 0)}</p>
+            </div>
+            <div>
               <p className="text-[10px] text-slate-500 font-semibold">Expected Drawer Cash</p>
               <p className="text-sm font-black text-slate-900">{formatInr(activeSession.expectedCashPaise)}</p>
             </div>
@@ -228,6 +261,53 @@ export function PosSessionsView({
               </p>
             </div>
           </div>
+
+          <form
+            onSubmit={handleAddExpense}
+            className="flex flex-wrap items-center gap-2 rounded-xl border border-amber-200 bg-amber-50/50 p-3"
+          >
+            <span className="font-bold text-slate-700">Drawer Paid-Out / Expense:</span>
+            <input
+              type="number"
+              min={1}
+              step="0.01"
+              required
+              value={expenseAmountRupees}
+              onChange={(e) => setExpenseAmountRupees(e.target.value)}
+              placeholder="Amount (₹)"
+              className="w-28 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+            <input
+              required
+              value={expenseReason}
+              onChange={(e) => setExpenseReason(e.target.value)}
+              placeholder="Reason (e.g. Alteration, Courier, Bags, Tea)"
+              className="flex-1 min-w-44 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5"
+            />
+            <button
+              type="submit"
+              disabled={addingExpense}
+              className="rounded-lg bg-amber-500 px-3 py-1.5 font-bold text-slate-950 hover:bg-amber-400 disabled:opacity-50"
+            >
+              {addingExpense ? "Saving..." : "Record Paid-Out"}
+            </button>
+          </form>
+
+          {(activeSession.expenses?.length ?? 0) > 0 && (
+            <div className="space-y-1">
+              <p className="text-[11px] font-bold text-slate-600">Session Paid-Outs:</p>
+              <div className="flex flex-wrap gap-2">
+                {activeSession.expenses!.map((ex) => (
+                  <span
+                    key={ex.id}
+                    className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px]"
+                  >
+                    <strong>-{formatInr(ex.amountPaise)}</strong> • {ex.reason}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
 
           <p className="font-mono text-[11px] text-slate-600">
             Bill Range: {activeSession.firstBillNumber || "No bills yet"} →{" "}

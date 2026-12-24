@@ -121,8 +121,21 @@ export function PosTerminal() {
   const [splitRef, setSplitRef] = React.useState("");
   const [splitError, setSplitError] = React.useState<string | null>(null);
 
-  // Receipt
+  // Receipt & Parked Bills
   const [lastOrder, setLastOrder] = React.useState<PosOrder | null>(null);
+  const [parkedBills, setParkedBills] = React.useState<
+    Array<{
+      id: string;
+      label: string;
+      cart: CartLine[];
+      customerPhone: string;
+      customerName: string;
+      foundCustomer: PosCustomer | null;
+      couponCode: string;
+      discountRupees: string;
+      parkedAt: string;
+    }>
+  >([]);
 
   const scanInputRef = React.useRef<HTMLInputElement>(null);
   const phoneInputRef = React.useRef<HTMLInputElement>(null);
@@ -938,13 +951,31 @@ export function PosTerminal() {
             </button>
 
             {lastOrder && (
-              <button
-                type="button"
-                onClick={() => printThermalReceipt()}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
-              >
-                <Printer className="size-3.5" /> Reprint (Ctrl+P)
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => printThermalReceipt()}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-slate-50 px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Printer className="size-3.5" /> Reprint (Ctrl+P)
+                </button>
+                {lastOrder.customer.phone.replace(/\D/g, "").length >= 10 && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const digits = lastOrder.customer.phone.replace(/\D/g, "").slice(-10);
+                      const itemsTxt = lastOrder.items
+                        .map((i) => `• ${i.productName} (${i.variantLabel}) x${i.quantity} - ${formatInr(i.totalPaise + i.taxPaise)}`)
+                        .join("\n");
+                      const msg = `*${store?.legalName || "GM Garments"}*\nBill #: ${lastOrder.number}\nCustomer: ${lastOrder.customer.name}\n\n${itemsTxt}\n\nGST: ${formatInr(lastOrder.taxPaise)}\n*Total Paid: ${formatInr(lastOrder.totalPaise)}*\n\nThank you for shopping with us!`;
+                      window.open(`https://wa.me/91${digits}?text=${encodeURIComponent(msg)}`, "_blank", "noopener,noreferrer");
+                    }}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-emerald-300 bg-emerald-50 px-2.5 py-1.5 font-semibold text-emerald-800 hover:bg-emerald-100"
+                  >
+                    WhatsApp Bill
+                  </button>
+                )}
+              </>
             )}
           </div>
         </header>
@@ -1120,15 +1151,68 @@ export function PosTerminal() {
                 Current Bill ({cart.reduce((a, b) => a + b.quantity, 0)} units)
               </span>
               {cart.length > 0 && (
-                <button
-                  type="button"
-                  onClick={clearBill}
-                  className="text-xs font-semibold text-red-600 hover:underline"
-                >
-                  Clear (F1)
-                </button>
+                <div className="flex items-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const label = customerName.trim() || customerPhone.trim() || `Hold #${parkedBills.length + 1}`;
+                      setParkedBills((prev) => [
+                        {
+                          id: newIdempotencyKey(),
+                          label,
+                          cart,
+                          customerPhone,
+                          customerName,
+                          foundCustomer,
+                          couponCode,
+                          discountRupees,
+                          parkedAt: new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
+                        },
+                        ...prev,
+                      ]);
+                      clearBill();
+                      setStatusBanner({ type: "ok", text: `Parked bill "${label}". Resume anytime from the top of the cart.` });
+                    }}
+                    className="text-xs font-semibold text-amber-700 hover:underline"
+                  >
+                    Park Bill
+                  </button>
+                  <button
+                    type="button"
+                    onClick={clearBill}
+                    className="text-xs font-semibold text-red-600 hover:underline"
+                  >
+                    Clear (F1)
+                  </button>
+                </div>
               )}
             </div>
+
+            {parkedBills.length > 0 && (
+              <div className="px-4 py-2 border-b border-amber-200 bg-amber-50/70 flex flex-wrap items-center gap-2">
+                <span className="text-[11px] font-bold text-amber-900">Parked:</span>
+                {parkedBills.map((pb) => (
+                  <button
+                    key={pb.id}
+                    type="button"
+                    onClick={() => {
+                      setCart(pb.cart);
+                      setCustomerPhone(pb.customerPhone);
+                      setCustomerName(pb.customerName);
+                      setFoundCustomer(pb.foundCustomer);
+                      setCouponCode(pb.couponCode);
+                      setDiscountRupees(pb.discountRupees);
+                      setParkedBills((prev) => prev.filter((x) => x.id !== pb.id));
+                      idempotencyRef.current = newIdempotencyKey();
+                      setStatusBanner({ type: "ok", text: `Resumed parked bill "${pb.label}".` });
+                    }}
+                    className="rounded-lg border border-amber-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-amber-950 hover:bg-amber-100"
+                  >
+                    {pb.label} ({pb.cart.reduce((s, l) => s + l.quantity, 0)}u • {pb.parkedAt})
+                  </button>
+                ))}
+              </div>
+            )}
 
             <div className="flex-1 overflow-x-auto">
               <table className="w-full text-left text-xs">
@@ -1427,6 +1511,7 @@ export function PosTerminal() {
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosBillsView
             token={token}
+            isStaff={employee.role === "STAFF"}
             activeSession={activeSession}
             onOpenSessionClick={() => setActiveView("sessions")}
             onReturnSuccess={() => {
@@ -1447,12 +1532,23 @@ export function PosTerminal() {
         <main className="flex-1 p-4 md:p-6 overflow-y-auto print:hidden">
           <PosReturnsView
             token={token}
+            isStaff={employee.role === "STAFF"}
             activeSession={activeSession}
             onOpenSessionClick={() => setActiveView("sessions")}
             onReturnSuccess={() => {
               void posListSessions(token)
                 .then((s) => setActiveSession(s.activeSession))
                 .catch(() => {});
+            }}
+            onStartExchange={(cust) => {
+              clearBill();
+              setCustomerPhone(cust.phone === "Walk-in" ? "" : cust.phone);
+              setCustomerName(cust.name || "");
+              setActiveView("billing");
+              setStatusBanner({
+                type: "ok",
+                text: `Exchange bill started for ${cust.name}. Scan replacement items.`,
+              });
             }}
             initialBillNumber={returnLookupBillNumber}
             onClearInitialBill={() => setReturnLookupBillNumber(null)}

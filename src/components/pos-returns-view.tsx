@@ -7,18 +7,22 @@ import { formatInr, type PosOrder, type PosSession } from "@/lib/types";
 
 export function PosReturnsView({
   token,
+  isStaff = false,
   activeSession,
   onOpenSessionClick,
   onReturnSuccess,
+  onStartExchange,
   initialBillNumber,
   onClearInitialBill,
   onAuthError,
   onStatusBanner,
 }: {
   token: string;
+  isStaff?: boolean;
   activeSession: PosSession | null;
   onOpenSessionClick: () => void;
   onReturnSuccess: () => void;
+  onStartExchange?: (customer: { name: string; phone: string }) => void;
   initialBillNumber?: string | null;
   onClearInitialBill?: () => void;
   onAuthError: () => void;
@@ -31,6 +35,7 @@ export function PosReturnsView({
   const [returnQty, setReturnQty] = React.useState<Record<string, number>>({});
   const [refundMethod, setRefundMethod] = React.useState<"CASH" | "UPI" | "CARD">("CASH");
   const [reason, setReason] = React.useState("Size / fit exchange");
+  const [managerPin, setManagerPin] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -132,7 +137,9 @@ export function PosReturnsView({
         items,
         refundMethod,
         reason: reason.trim() || "In-store return / exchange",
+        ...(managerPin.trim() ? { managerPin: managerPin.trim() } : {}),
       });
+      setManagerPin("");
       onStatusBanner({
         type: "ok",
         text: `Return processed for ${selectedBill.number} — Refund ${formatInr(res.refundValuePaise)} (${refundMethod}). Stock restocked & tracked on session.`,
@@ -338,7 +345,7 @@ export function PosReturnsView({
             </div>
 
             {selectedBill.status !== "RETURNED" && (
-              <div className="grid md:grid-cols-3 gap-3 pt-2 border-t border-slate-200">
+              <div className="grid md:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
                 <div>
                   <label className="text-[11px] font-bold text-slate-600 block mb-1">
                     Refund Mode
@@ -353,7 +360,7 @@ export function PosReturnsView({
                     <option value="CARD">Card Refund</option>
                   </select>
                 </div>
-                <div className="md:col-span-2">
+                <div className={isStaff ? "md:col-span-2" : "md:col-span-3"}>
                   <label className="text-[11px] font-bold text-slate-600 block mb-1">
                     Return Reason
                   </label>
@@ -364,6 +371,20 @@ export function PosReturnsView({
                     className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
                   />
                 </div>
+                {isStaff && (
+                  <div>
+                    <label className="text-[11px] font-bold text-slate-600 block mb-1">
+                      Manager PIN (if set)
+                    </label>
+                    <input
+                      type="password"
+                      value={managerPin}
+                      onChange={(e) => setManagerPin(e.target.value)}
+                      placeholder="Override PIN"
+                      className="w-full rounded-xl border border-slate-300 px-3 py-2 text-xs"
+                    />
+                  </div>
+                )}
               </div>
             )}
 
@@ -373,14 +394,25 @@ export function PosReturnsView({
                   <span className="text-xs text-slate-500">Refund Amount: </span>
                   <span className="text-lg font-black text-red-700">{formatInr(totalRefundPaise)}</span>
                 </div>
-                <button
-                  type="button"
-                  disabled={!activeSession || submitting || totalRefundPaise <= 0}
-                  onClick={() => void handleSubmitReturn()}
-                  className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
-                >
-                  {submitting ? "Processing Return..." : "Confirm Return & Restock"}
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {onStartExchange && (
+                    <button
+                      type="button"
+                      onClick={() => onStartExchange(selectedBill.customer)}
+                      className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-xs font-bold text-slate-800 hover:bg-slate-50"
+                    >
+                      New Exchange Bill for Customer
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={!activeSession || submitting || totalRefundPaise <= 0}
+                    onClick={() => void handleSubmitReturn()}
+                    className="rounded-xl bg-red-600 px-5 py-2.5 text-xs font-bold text-white hover:bg-red-700 disabled:opacity-40"
+                  >
+                    {submitting ? "Processing Return..." : "Confirm Return & Restock"}
+                  </button>
+                </div>
               </div>
             )}
 
