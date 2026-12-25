@@ -34,7 +34,7 @@ export function printThermalReceipt() {
 <title>Receipt</title>
 <style>
   @page { size: 80mm auto; margin: 0; }
-  * { box-sizing: border-box; }
+  * { box-sizing: border-box; -webkit-font-smoothing: none; }
   html, body {
     margin: 0;
     padding: 0;
@@ -42,34 +42,37 @@ export function printThermalReceipt() {
     height: auto;
     background: #fff;
     color: #000;
-    font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-    font-size: 11px;
+    font-family: Arial, Helvetica, sans-serif;
+    font-size: 12px;
+    font-weight: 600;
     line-height: 1.35;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
   }
-  .receipt-root { padding: 2mm 1.5mm; width: 72mm; }
+  .receipt-root { padding: 2mm 2mm; width: 72mm; color: #000; }
   .text-center { text-align: center; }
   .text-left { text-align: left; }
   .text-right { text-align: right; }
   .align-top { vertical-align: top; }
-  .font-bold { font-weight: 700; }
-  .font-semibold { font-weight: 600; }
+  .font-bold { font-weight: 800; }
+  .font-semibold { font-weight: 700; }
   .uppercase { text-transform: uppercase; }
-  .text-sm { font-size: 13px; }
-  .text-xs { font-size: 12px; }
-  .text-\\[11px\\] { font-size: 11px; }
-  .text-\\[10px\\] { font-size: 10px; }
-  .text-\\[9px\\] { font-size: 9px; }
-  .border-b { border-bottom: 1px solid #000; }
-  .border-t { border-top: 1px solid #000; }
-  .border-dashed { border-style: dashed; }
+  .text-sm { font-size: 15px; }
+  .text-xs { font-size: 13px; }
+  .text-\\[11px\\] { font-size: 12px; }
+  .text-\\[10px\\] { font-size: 11px; }
+  .text-\\[9px\\] { font-size: 10px; }
+  .border-b { border: 0; border-bottom: 1px solid #000; }
+  .border-t { border: 0; border-top: 1px solid #000; }
+  .border-dashed { border-bottom-style: dashed; border-top-style: dashed; }
   .pb-2 { padding-bottom: 6px; }
   .mb-2 { margin-bottom: 6px; }
-  .pt-1 { padding-top: 4px; }
+  .pt-1 { padding-top: 5px; }
   .mt-1 { margin-top: 4px; }
   .py-1 { padding-top: 3px; padding-bottom: 3px; }
   .pr-1 { padding-right: 4px; }
   .flex { display: flex; }
-  .justify-between { justify-content: space-between; }
+  .justify-between { justify-content: space-between; gap: 6px; }
   .w-full { width: 100%; border-collapse: collapse; }
   .space-y-0\\.5 > * + * { margin-top: 2px; }
   p { margin: 2px 0; }
