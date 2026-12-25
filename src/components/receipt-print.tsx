@@ -71,6 +71,10 @@ export function printThermalReceipt() {
   .mt-1 { margin-top: 4px; }
   .py-1 { padding-top: 3px; padding-bottom: 3px; }
   .pr-1 { padding-right: 4px; }
+  .col-num { padding-left: 8px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .col-qty { min-width: 24px; text-align: center; }
+  .col-rate { min-width: 42px; }
+  .col-amt { min-width: 54px; }
   .flex { display: flex; }
   .justify-between { justify-content: space-between; gap: 6px; }
   .w-full { width: 100%; border-collapse: collapse; }
@@ -141,9 +145,9 @@ export function ReceiptPrint({
         <thead>
           <tr className="border-b border-black">
             <th className="text-left py-1">Item / HSN</th>
-            <th className="text-right py-1">Qty</th>
-            <th className="text-right py-1">Rate</th>
-            <th className="text-right py-1">Amt</th>
+            <th className="py-1 col-num col-qty">Qty</th>
+            <th className="text-right py-1 col-num col-rate">Rate</th>
+            <th className="text-right py-1 col-num col-amt">Amt</th>
           </tr>
         </thead>
         <tbody>
@@ -155,9 +159,13 @@ export function ReceiptPrint({
                   {item.variantLabel} • HSN:{item.hsnCode || "61091000"} ({item.taxRate}%)
                 </div>
               </td>
-              <td className="text-right align-top py-1">{item.quantity}</td>
-              <td className="text-right align-top py-1">{(item.unitPricePaise / 100).toFixed(0)}</td>
-              <td className="text-right align-top py-1">{(item.totalPaise / 100).toFixed(2)}</td>
+              <td className="align-top py-1 col-num col-qty">{item.quantity}</td>
+              <td className="text-right align-top py-1 col-num col-rate">
+                {(item.unitPricePaise / 100).toFixed(0)}
+              </td>
+              <td className="text-right align-top py-1 col-num col-amt">
+                {(item.totalPaise / 100).toFixed(2)}
+              </td>
             </tr>
           ))}
         </tbody>
