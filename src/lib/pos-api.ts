@@ -33,7 +33,7 @@ export class PosApiError extends Error {
 async function posFetch<T>(
   path: string,
   options: {
-    method?: "GET" | "POST" | "PATCH";
+    method?: "GET" | "POST" | "PATCH" | "DELETE";
     token?: string | null;
     body?: unknown;
     headers?: Record<string, string>;
@@ -335,6 +335,16 @@ export function posUpdateProduct(
       method: "PATCH",
       token,
       body: input,
+    },
+  );
+}
+
+export function posDeleteProduct(token: string, productId: string) {
+  return posFetch<{ deleted: boolean; id: string }>(
+    `/api/pos/products/${encodeURIComponent(productId)}`,
+    {
+      method: "DELETE",
+      token,
     },
   );
 }

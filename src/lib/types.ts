@@ -88,6 +88,7 @@ export type PosManagedProduct = {
   rackLocation: string | null;
   sectionId: string | null;
   isActive: boolean;
+  createdAt?: string;
 };
 
 export type PosSetupData = {

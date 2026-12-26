@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "jsbarcode": "^3.12.3",
     "lucide-react": "^1.75.0",
     "next": "16.4.6",
     "react": "19.3.0",

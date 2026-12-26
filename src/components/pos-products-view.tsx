@@ -1,8 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { Package, Plus, Printer, Save, Search, X } from "lucide-react";
-import { posCreateProduct, posListManagedProducts, posUpdateProduct } from "@/lib/pos-api";
+import JsBarcode from "jsbarcode";
+import { Package, Plus, Printer, Save, Search, Trash2, X } from "lucide-react";
+import {
+  posCreateProduct,
+  posDeleteProduct,
+  posListManagedProducts,
+  posUpdateProduct,
+} from "@/lib/pos-api";
 import { formatInr, type PosManagedProduct } from "@/lib/types";
 
 function escapeHtml(s: string): string {
@@ -13,7 +19,53 @@ function escapeHtml(s: string): string {
     .replace(/"/g, "&quot;");
 }
 
-function printBarcodeTag(p: PosManagedProduct) {
+function buildBarcodeSvg(code: string): string {
+  if (typeof document === "undefined") return "";
+  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  try {
+    JsBarcode(svg, code, {
+      format: "CODE128",
+      width: 1.4,
+      height: 28,
+      displayValue: true,
+      fontSize: 9,
+      fontOptions: "bold",
+      margin: 0,
+      background: "#ffffff",
+      lineColor: "#000000",
+    });
+    svg.style.width = "100%";
+    svg.style.maxHeight = "11mm";
+    return svg.outerHTML;
+  } catch {
+    return `<div style="font-family:monospace;font-size:10px;font-weight:700;text-align:center;">${escapeHtml(code)}</div>`;
+  }
+}
+
+function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: number }>) {
+  const tagsHtml: string[] = [];
+  for (const { product: p, copies } of entries) {
+    const count = Math.max(0, Math.min(500, Math.floor(copies)));
+    if (count === 0) continue;
+    const code = (p.barcode || p.sku).trim();
+    const variant = [p.size, p.colorName].filter(Boolean).join(" / ");
+    const svgHtml = buildBarcodeSvg(code);
+    for (let i = 0; i < count; i++) {
+      tagsHtml.push(`<div class="tag">
+        <div class="head">
+          <div class="title">${escapeHtml(p.name)}</div>
+          <div class="meta">${escapeHtml(variant || p.categoryName)} • ${escapeHtml(p.sku)}</div>
+        </div>
+        <div class="barcode-wrap">${svgHtml}</div>
+        <div class="price">
+          <span class="mrp">MRP ${escapeHtml(formatInr(p.mrpPaise))}</span>
+          <span>${escapeHtml(formatInr(p.pricePaise))}</span>
+        </div>
+      </div>`);
+    }
+  }
+  if (tagsHtml.length === 0) return;
+
   const existing = document.getElementById("pos-tag-iframe");
   if (existing) existing.remove();
   const iframe = document.createElement("iframe");
@@ -28,33 +80,32 @@ function printBarcodeTag(p: PosManagedProduct) {
     iframe.remove();
     return;
   }
-  const code = p.barcode || p.sku;
-  const variant = [p.size, p.colorName].filter(Boolean).join(" / ");
+
   doc.open();
-  doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Tag</title>
+  doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Barcode Tags</title>
 <style>
   @page { size: 50mm 28mm; margin: 0; }
-  html, body { margin: 0; padding: 0; width: 50mm; height: 28mm; font-family: Arial, sans-serif; }
-  .tag { padding: 2mm 2.5mm; border: 1px dashed #999; width: 45mm; height: 23mm; display: flex; flex-direction: column; justify-content: space-between; }
-  .title { font-size: 9px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .meta { font-size: 8px; color: #333; }
-  .code { font-family: monospace; font-size: 11px; font-weight: 700; letter-spacing: 1px; border-top: 2px solid #000; border-bottom: 2px solid #000; padding: 1.5px 0; text-align: center; }
-  .price { display: flex; justify-content: space-between; font-size: 9px; font-weight: 700; }
-  .mrp { text-decoration: line-through; color: #666; font-weight: 400; }
-</style></head><body>
-  <div class="tag">
-    <div>
-      <div class="title">${escapeHtml(p.name)}</div>
-      <div class="meta">${escapeHtml(variant || p.categoryName)} • ${escapeHtml(p.sku)}</div>
-    </div>
-    <div class="code">*${escapeHtml(code)}*</div>
-    <div class="price">
-      <span class="mrp">MRP ${escapeHtml(formatInr(p.mrpPaise))}</span>
-      <span>OFFER ${escapeHtml(formatInr(p.pricePaise))}</span>
-    </div>
-  </div>
-</body></html>`);
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 50mm; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
+  .tag {
+    width: 50mm;
+    height: 28mm;
+    padding: 1.5mm 2.5mm;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+    page-break-after: always;
+    break-after: page;
+  }
+  .tag:last-child { page-break-after: auto; break-after: auto; }
+  .title { font-size: 9px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 7.5px; font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .barcode-wrap { width: 100%; display: flex; justify-content: center; align-items: center; overflow: hidden; }
+  .price { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
+  .mrp { text-decoration: line-through; color: #555; font-weight: 600; }
+</style></head><body>${tagsHtml.join("")}</body></html>`);
   doc.close();
+
   const win = iframe.contentWindow;
   if (!win) {
     iframe.remove();
@@ -70,7 +121,14 @@ export function PosProductsView({ token }: { token: string }) {
   const [products, setProducts] = React.useState<PosManagedProduct[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [savingId, setSavingId] = React.useState<string | null>(null);
+  const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [lowStockOnly, setLowStockOnly] = React.useState(false);
+  const [showBulkPrint, setShowBulkPrint] = React.useState(false);
+  const [bulkFromDate, setBulkFromDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [bulkToDate, setBulkToDate] = React.useState(() => new Date().toISOString().slice(0, 10));
+  const [bulkCopyMode, setBulkCopyMode] = React.useState<"one" | "stock" | "custom">("stock");
+  const [bulkCustomCopies, setBulkCustomCopies] = React.useState("1");
+  const [selectedIds, setSelectedIds] = React.useState<Record<string, boolean>>({});
   const [banner, setBanner] = React.useState<{ type: "ok" | "err"; text: string } | null>(null);
   const [showAdd, setShowAdd] = React.useState(false);
 
@@ -233,6 +291,55 @@ export function PosProductsView({ token }: { token: string }) {
     }
   }
 
+  async function deleteItem(p: PosManagedProduct) {
+    if (!window.confirm(`Delete "${p.name}" (${p.sku})? This cannot be undone.`)) {
+      return;
+    }
+    setDeletingId(p.id);
+    setBanner(null);
+    try {
+      await posDeleteProduct(token, p.id);
+      setBanner({ type: "ok", text: `Deleted "${p.name}" (${p.sku}).` });
+      await loadProducts(query);
+    } catch (err) {
+      setBanner({ type: "err", text: err instanceof Error ? err.message : "Failed to delete product." });
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
+  const visibleProducts = React.useMemo(() => {
+    return products.filter((p) => {
+      if (lowStockOnly && p.stock > 5) return false;
+      if (showBulkPrint && (bulkFromDate || bulkToDate) && p.createdAt) {
+        const dStr = p.createdAt.slice(0, 10);
+        if (bulkFromDate && dStr < bulkFromDate) return false;
+        if (bulkToDate && dStr > bulkToDate) return false;
+      }
+      return true;
+    });
+  }, [bulkFromDate, bulkToDate, lowStockOnly, products, showBulkPrint]);
+
+  const bulkSelectedProducts = React.useMemo(() => {
+    const checked = visibleProducts.filter((p) => selectedIds[p.id]);
+    return checked.length > 0 ? checked : visibleProducts;
+  }, [selectedIds, visibleProducts]);
+
+  const bulkEntries = React.useMemo(() => {
+    const customCount = Math.max(1, Math.floor(Number(bulkCustomCopies) || 1));
+    return bulkSelectedProducts.map((p) => ({
+      product: p,
+      copies:
+        bulkCopyMode === "one"
+          ? 1
+          : bulkCopyMode === "stock"
+            ? Math.max(1, p.stock)
+            : customCount,
+    }));
+  }, [bulkCopyMode, bulkCustomCopies, bulkSelectedProducts]);
+
+  const totalBulkTags = bulkEntries.reduce((sum, e) => sum + e.copies, 0);
+
   return (
     <div className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -282,6 +389,19 @@ export function PosProductsView({ token }: { token: string }) {
 
           <button
             type="button"
+            onClick={() => setShowBulkPrint((v) => !v)}
+            className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold ${
+              showBulkPrint
+                ? "border-slate-900 bg-slate-900 text-white"
+                : "border-slate-300 bg-white text-slate-700 hover:bg-slate-50"
+            }`}
+          >
+            <Printer className="size-3.5" />
+            Bulk Print Barcodes
+          </button>
+
+          <button
+            type="button"
             onClick={() => setShowAdd((v) => !v)}
             className="inline-flex items-center gap-1.5 rounded-xl bg-amber-400 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-300"
           >
@@ -303,6 +423,85 @@ export function PosProductsView({ token }: { token: string }) {
           <button type="button" onClick={() => setBanner(null)}>
             <X className="size-3.5" />
           </button>
+        </div>
+      )}
+
+      {showBulkPrint && (
+        <div className="rounded-2xl border border-slate-300 bg-white p-4 shadow-xs space-y-3 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h2 className="font-bold text-slate-900">Bulk Print Barcode Stickers (by Added Date Range or Selection)</h2>
+              <p className="text-[11px] text-slate-500">
+                Filter newly added products by date range (or check specific items below) and print scannable Code 128 tags.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setBulkFromDate("");
+                setBulkToDate("");
+                setSelectedIds({});
+              }}
+              className="text-[11px] font-semibold text-slate-600 hover:underline"
+            >
+              Show All Dates
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="block">
+              <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Added From</span>
+              <input
+                type="date"
+                value={bulkFromDate}
+                onChange={(e) => setBulkFromDate(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Added To</span>
+              <input
+                type="date"
+                value={bulkToDate}
+                onChange={(e) => setBulkToDate(e.target.value)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5"
+              />
+            </label>
+            <label className="block">
+              <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Copies / Product</span>
+              <select
+                value={bulkCopyMode}
+                onChange={(e) => setBulkCopyMode(e.target.value as "one" | "stock" | "custom")}
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold"
+              >
+                <option value="stock">Match Stock Qty</option>
+                <option value="one">1 Tag per Product</option>
+                <option value="custom">Custom Qty</option>
+              </select>
+            </label>
+            {bulkCopyMode === "custom" && (
+              <label className="block">
+                <span className="text-[10px] font-bold text-slate-500 block mb-0.5">Qty Each</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={100}
+                  value={bulkCustomCopies}
+                  onChange={(e) => setBulkCustomCopies(e.target.value)}
+                  className="w-20 rounded-lg border border-slate-300 px-2.5 py-1.5"
+                />
+              </label>
+            )}
+            <button
+              type="button"
+              disabled={totalBulkTags === 0}
+              onClick={() => printBarcodeTags(bulkEntries)}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 px-4 py-2 font-bold text-white hover:bg-emerald-500 disabled:opacity-40"
+            >
+              <Printer className="size-3.5" />
+              Print {totalBulkTags} Tag{totalBulkTags === 1 ? "" : "s"} ({bulkSelectedProducts.length} items)
+            </button>
+          </div>
         </div>
       )}
 
@@ -448,15 +647,13 @@ export function PosProductsView({ token }: { token: string }) {
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-400">
           Loading POS products...
         </div>
-      ) : products.length === 0 ? (
+      ) : visibleProducts.length === 0 ? (
         <div className="rounded-2xl border border-slate-200 bg-white p-12 text-center text-xs text-slate-400">
-          No POS items found. Click <strong>Add POS Item</strong> above to create your first billing item.
+          No POS items match the current filter.
         </div>
       ) : (
         <div className="space-y-3">
-          {products
-            .filter((p) => (!lowStockOnly ? true : p.stock <= 5))
-            .map((p) => {
+          {visibleProducts.map((p) => {
             const d = edits[p.id];
             if (!d) return null;
             return (
@@ -466,6 +663,16 @@ export function PosProductsView({ token }: { token: string }) {
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex flex-wrap items-center gap-2">
+                    {showBulkPrint && (
+                      <input
+                        type="checkbox"
+                        checked={Boolean(selectedIds[p.id])}
+                        onChange={(e) =>
+                          setSelectedIds((prev) => ({ ...prev, [p.id]: e.target.checked }))
+                        }
+                        className="size-4 rounded border-slate-300 accent-slate-900"
+                      />
+                    )}
                     <span className="font-mono text-[11px] font-bold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
                       {p.sku}
                     </span>
@@ -474,6 +681,11 @@ export function PosProductsView({ token }: { token: string }) {
                       {p.size ? ` • ${p.size}` : ""}
                       {p.colorName ? ` / ${p.colorName}` : ""}
                     </span>
+                    {p.createdAt && (
+                      <span className="text-[10px] text-slate-400">
+                        Added {new Date(p.createdAt).toLocaleDateString("en-IN")}
+                      </span>
+                    )}
                     {p.stock <= 5 && (
                       <span className="rounded-full bg-red-100 px-2 py-0.5 text-[10px] font-bold text-red-700">
                         Low Stock: {p.stock}
@@ -483,7 +695,7 @@ export function PosProductsView({ token }: { token: string }) {
                   <div className="flex items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => printBarcodeTag(p)}
+                      onClick={() => printBarcodeTags([{ product: p, copies: 1 }])}
                       className="inline-flex items-center gap-1 rounded-lg border border-slate-300 bg-white px-2.5 py-1.5 font-semibold text-slate-700 hover:bg-slate-50"
                     >
                       <Printer className="size-3" /> Print Tag
@@ -496,6 +708,15 @@ export function PosProductsView({ token }: { token: string }) {
                     >
                       <Save className="size-3" />
                       {savingId === p.id ? "Saving..." : "Save"}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingId === p.id}
+                      onClick={() => void deleteItem(p)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1.5 font-semibold text-red-700 hover:bg-red-100 disabled:opacity-50"
+                    >
+                      <Trash2 className="size-3" />
+                      {deletingId === p.id ? "..." : "Delete"}
                     </button>
                   </div>
                 </div>
