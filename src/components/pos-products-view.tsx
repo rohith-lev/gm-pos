@@ -25,17 +25,18 @@ function buildBarcodeSvg(code: string): string {
   try {
     JsBarcode(svg, code, {
       format: "CODE128",
-      width: 1.4,
-      height: 28,
+      width: 1.35,
+      height: 22,
       displayValue: true,
-      fontSize: 9,
+      fontSize: 8.5,
       fontOptions: "bold",
       margin: 0,
       background: "#ffffff",
       lineColor: "#000000",
     });
     svg.style.width = "100%";
-    svg.style.maxHeight = "11mm";
+    svg.style.maxHeight = "9.5mm";
+    svg.style.display = "block";
     return svg.outerHTML;
   } catch {
     return `<div style="font-family:monospace;font-size:10px;font-weight:700;text-align:center;">${escapeHtml(code)}</div>`;
@@ -88,15 +89,20 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
   doc.write(`<!DOCTYPE html><html><head><meta charset="utf-8" /><title>Barcode Tags</title>
 <style>
   @page { size: 50mm 28mm; margin: 0; }
-  * { box-sizing: border-box; }
-  html, body { margin: 0; padding: 0; width: 50mm; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; }
+  * { box-sizing: border-box; -webkit-font-smoothing: none; }
+  html, body { margin: 0; padding: 0; width: 50mm; font-family: Arial, Helvetica, sans-serif; color: #000; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   .tag {
-    width: 50mm;
-    height: 28mm;
-    padding: 1.5mm 2.5mm;
+    width: 48mm;
+    height: 25.5mm;
+    max-height: 25.5mm;
+    overflow: hidden;
+    margin: 0 auto;
+    padding: 1mm 1.5mm;
     display: flex;
     flex-direction: column;
     justify-content: space-between;
+    break-inside: avoid;
+    page-break-inside: avoid;
     page-break-after: always;
     break-after: page;
   }
@@ -104,10 +110,10 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
   .head-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
   .title { font-size: 8.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
   .brand { font-size: 7px; font-weight: 900; letter-spacing: 0.3px; white-space: nowrap; flex-shrink: 0; text-transform: uppercase; }
-  .meta { font-size: 7.5px; font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .meta { font-size: 7px; font-weight: 600; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .barcode-wrap { width: 100%; display: flex; justify-content: center; align-items: center; overflow: hidden; }
-  .price { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
-  .mrp { text-decoration: line-through; color: #555; font-weight: 600; }
+  .price { display: flex; justify-content: space-between; font-size: 9px; font-weight: 800; }
+  .mrp { text-decoration: line-through; color: #444; font-weight: 600; }
 </style></head><body>${tagsHtml.join("")}</body></html>`);
   doc.close();
 
