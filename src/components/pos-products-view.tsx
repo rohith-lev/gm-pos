@@ -62,8 +62,7 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
         </div>
         <div class="barcode-wrap">${svgHtml}</div>
         <div class="price">
-          <span class="mrp">MRP ${escapeHtml(formatInr(p.mrpPaise))}</span>
-          <span>${escapeHtml(formatInr(p.pricePaise))}</span>
+          <span>MRP ${escapeHtml(formatInr(p.mrpPaise))}</span>
         </div>
       </div>`);
     }
@@ -112,8 +111,7 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
   .brand { font-size: 7px; font-weight: 900; letter-spacing: 0.3px; white-space: nowrap; flex-shrink: 0; text-transform: uppercase; }
   .meta { font-size: 7px; font-weight: 600; color: #111; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .barcode-wrap { width: 100%; display: flex; justify-content: center; align-items: center; overflow: hidden; }
-  .price { display: flex; justify-content: space-between; font-size: 9px; font-weight: 800; }
-  .mrp { text-decoration: line-through; color: #444; font-weight: 600; }
+  .price { display: flex; justify-content: flex-start; font-size: 9.5px; font-weight: 800; color: #000; }
 </style></head><body>${tagsHtml.join("")}</body></html>`);
   doc.close();
 
