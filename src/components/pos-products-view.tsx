@@ -53,7 +53,10 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
     for (let i = 0; i < count; i++) {
       tagsHtml.push(`<div class="tag">
         <div class="head">
-          <div class="title">${escapeHtml(p.name)}</div>
+          <div class="head-top">
+            <div class="title">${escapeHtml(p.name)}</div>
+            <div class="brand">GM GARMENTS</div>
+          </div>
           <div class="meta">${escapeHtml(variant || p.categoryName)} • ${escapeHtml(p.sku)}</div>
         </div>
         <div class="barcode-wrap">${svgHtml}</div>
@@ -98,7 +101,9 @@ function printBarcodeTags(entries: Array<{ product: PosManagedProduct; copies: n
     break-after: page;
   }
   .tag:last-child { page-break-after: auto; break-after: auto; }
-  .title { font-size: 9px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .head-top { display: flex; align-items: baseline; justify-content: space-between; gap: 4px; }
+  .title { font-size: 8.5px; font-weight: 800; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+  .brand { font-size: 7px; font-weight: 900; letter-spacing: 0.3px; white-space: nowrap; flex-shrink: 0; text-transform: uppercase; }
   .meta { font-size: 7.5px; font-weight: 600; color: #222; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .barcode-wrap { width: 100%; display: flex; justify-content: center; align-items: center; overflow: hidden; }
   .price { display: flex; justify-content: space-between; font-size: 9.5px; font-weight: 800; }
