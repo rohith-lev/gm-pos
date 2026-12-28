@@ -22,7 +22,7 @@ export function PosSetupView({ token }: { token: string }) {
   const [staffName, setStaffName] = React.useState("");
   const [staffEmail, setStaffEmail] = React.useState("");
   const [staffPhone, setStaffPhone] = React.useState("");
-  const [staffRole, setStaffRole] = React.useState<"STAFF" | "MANAGER">("STAFF");
+  const [staffRole, setStaffRole] = React.useState<"STAFF" | "MANAGER" | "OWNER">("STAFF");
   const [staffPassword, setStaffPassword] = React.useState("");
 
   const [overridePin, setOverridePin] = React.useState("");
@@ -365,11 +365,12 @@ export function PosSetupView({ token }: { token: string }) {
               />
               <select
                 value={staffRole}
-                onChange={(e) => setStaffRole(e.target.value as "STAFF" | "MANAGER")}
+                onChange={(e) => setStaffRole(e.target.value as "STAFF" | "MANAGER" | "OWNER")}
                 className="rounded-lg border border-slate-300 px-2 py-1.5"
               >
                 <option value="STAFF">STAFF</option>
                 <option value="MANAGER">MANAGER</option>
+                <option value="OWNER">ADMIN (OWNER)</option>
               </select>
               <input
                 required
